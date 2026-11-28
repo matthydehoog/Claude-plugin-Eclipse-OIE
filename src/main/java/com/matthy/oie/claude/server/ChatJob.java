@@ -151,6 +151,19 @@ public class ChatJob {
         return pending;
     }
 
+    /**
+     * Takes the waiting action or review for the one caller that decides it: returns it and clears it,
+     * so a second confirm for the same id (another tab, a retried request) gets null and runs nothing.
+     */
+    synchronized PendingAction claim(String id, boolean review) {
+        PendingAction p = pending;
+        if (p == null || p.review != review || !p.id.equals(id)) {
+            return null;
+        }
+        pending = null;
+        return p;
+    }
+
     public boolean isCancelled() {
         return cancelled;
     }

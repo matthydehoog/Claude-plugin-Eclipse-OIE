@@ -277,6 +277,69 @@ public class AssistantServiceTest {
     }
 
     @Test
+    public void twoConfirmsForOneApprovalRunTheActionOnce() throws Exception {
+        channel();
+        AssistantService service = service(Settings.REVIEW_OFF, DEPLOY);
+        // A slow action, so the second confirm arrives while the first one is still running it.
+        org.mockito.Mockito.doAnswer(invocation -> {
+            Thread.sleep(300);
+            return null;
+        }).when(engine).deployChannels(any(), any(), any(), any());
+        ChatJob job = service.startChat(USER, ADDRESS, null, "Deploy it", null);
+        await(() -> job.pending() != null, "the approval");
+        String actionId = job.pending().id;
+
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        List<String> outcomes = new CopyOnWriteArrayList<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            Thread t = new Thread(() -> {
+                try {
+                    start.await();
+                    service.decide(job, actionId, true, new ServerEventContext(USER), ADDRESS);
+                    outcomes.add("ran");
+                } catch (IllegalStateException e) {
+                    outcomes.add("refused");
+                } catch (Exception e) {
+                    outcomes.add("error: " + e);
+                }
+            });
+            t.start();
+            threads.add(t);
+        }
+        start.countDown();
+        for (Thread t : threads) {
+            t.join(10_000);
+        }
+        await(() -> finished(job), "the chat");
+
+        assertEquals(2, outcomes.size());
+        assertTrue(outcomes.toString(), outcomes.contains("ran"));
+        assertTrue(outcomes.toString(), outcomes.contains("refused"));
+        verify(engine, times(1)).deployChannels(any(), any(), any(), any());
+        assertEquals(1, dispatchedEvents().size());
+    }
+
+    @Test
+    public void aDecidedActionCannotBeDecidedAgain() throws Exception {
+        channel();
+        AssistantService service = service(Settings.REVIEW_OFF, DEPLOY);
+        ChatJob job = service.startChat(USER, ADDRESS, null, "Deploy it", null);
+        await(() -> job.pending() != null, "the approval");
+        String actionId = job.pending().id;
+
+        service.decide(job, actionId, false, new ServerEventContext(USER), ADDRESS);
+        try {
+            service.decide(job, actionId, true, new ServerEventContext(USER), ADDRESS);
+            fail("A second decision for the same action must be refused");
+        } catch (IllegalStateException expected) {
+            // the rejection stands
+        }
+        await(() -> finished(job), "the chat");
+        verify(engine, never()).deployChannels(any(), any(), any(), any());
+    }
+
+    @Test
     public void aRejectedActionDoesNotRun() throws Exception {
         channel();
         AssistantService service = service(Settings.REVIEW_OFF, DEPLOY);
@@ -291,6 +354,24 @@ public class AssistantServiceTest {
     }
 
     // ------------------------------------------------------------------ review before sending
+
+    @Test
+    public void aReviewIsDecidedOnce() throws Exception {
+        someServerEvents();
+        AssistantService service = service(Settings.REVIEW_DATA, EVENTS);
+        ChatJob job = service.startChat(USER, ADDRESS, null, "What happened?", null);
+        await(() -> job.pending() != null, "the review");
+        String reviewId = job.pending().id;
+
+        service.decideReview(job, reviewId, false, null);
+        try {
+            service.decideReview(job, reviewId, true, null);
+            fail("A second decision for the same review must be refused");
+        } catch (IllegalStateException expected) {
+            // nothing was sent
+        }
+        await(() -> finished(job), "the chat");
+    }
 
     @Test
     public void withheldDataIsNotSentAndNotAudited() throws Exception {
