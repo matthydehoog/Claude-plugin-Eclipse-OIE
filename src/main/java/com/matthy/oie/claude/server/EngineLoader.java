@@ -92,7 +92,8 @@ final class EngineLoader {
         }
     }
 
-    private static final class ChildFirstClassLoader extends URLClassLoader {
+    /** Package-private for the tests. */
+    static final class ChildFirstClassLoader extends URLClassLoader {
 
         static {
             registerAsParallelCapable();
@@ -148,7 +149,7 @@ final class EngineLoader {
             return java.util.Collections.enumeration(all);
         }
 
-        private static boolean parentFirst(String name) {
+        static boolean parentFirst(String name) {
             for (String prefix : PARENT_FIRST) {
                 if (name.startsWith(prefix)) {
                     return true;

@@ -63,19 +63,7 @@ final class Markdown {
 
             if (trimmed.startsWith("```")) {
                 flush(out, paragraph);
-                StringBuilder code = new StringBuilder();
-                i++;
-                while (i < lines.length && !lines[i].trim().startsWith("```")) {
-                    code.append(lines[i]).append('\n');
-                    i++;
-                }
-                i++; // closing fence
-                String text = code.toString().replaceAll("\\n$", "");
-                if (codeBlocks != null) {
-                    codeBlocks.add(text);
-                    out.append("<div class=\"copy\"><a href=\"").append(COPY_LINK).append(codeBlocks.size() - 1).append("\">Copy</a></div>");
-                }
-                out.append("<pre>").append(escape(text)).append("</pre>");
+                i = fenced(lines, i, out, codeBlocks);
                 continue;
             }
             if (trimmed.isEmpty()) {
@@ -120,20 +108,31 @@ final class Markdown {
                 flush(out, paragraph);
                 boolean ordered = ORDERED.matcher(line).matches();
                 Pattern item = ordered ? ORDERED : UNORDERED;
-                out.append(ordered ? "<ol>" : "<ul>");
+                // start: keep the number the list begins with (e.g. a list that continues after a paragraph).
+                out.append(ordered ? "<ol start=\"" + trimmed.replaceAll("^(\\d+).*$", "$1") + "\">" : "<ul>");
                 while (i < lines.length) {
                     Matcher m = item.matcher(lines[i]);
-                    if (m.matches()) {
-                        out.append("<li>").append(inline(m.group(1)));
-                        i++;
-                        // Continuation lines and nested items are shown inside the same item.
-                        while (i < lines.length && !lines[i].trim().isEmpty() && Character.isWhitespace(lines[i].charAt(0))) {
+                    if (!m.matches()) {
+                        break;
+                    }
+                    out.append("<li>").append(inline(m.group(1)));
+                    i++;
+                    // Indented continuation lines, code blocks and nested items are shown inside the
+                    // same item, also after a blank line.
+                    for (int n = nextFilled(lines, i); n < lines.length && Character.isWhitespace(lines[n].charAt(0)); n = nextFilled(lines, i)) {
+                        i = n;
+                        if (lines[i].trim().startsWith("```")) {
+                            i = fenced(lines, i, out, codeBlocks);
+                        } else {
                             out.append("<br>").append(inline(lines[i].trim()));
                             i++;
                         }
-                        out.append("</li>");
-                    } else {
-                        break;
+                    }
+                    out.append("</li>");
+                    // A blank line between two items does not end the list.
+                    int n = nextFilled(lines, i);
+                    if (n < lines.length && item.matcher(lines[n]).matches()) {
+                        i = n;
                     }
                 }
                 out.append(ordered ? "</ol>" : "</ul>");
@@ -144,6 +143,44 @@ final class Markdown {
         }
         flush(out, paragraph);
         return out.toString();
+    }
+
+    /**
+     * Writes the fenced code block whose opening fence is at line {@code start} and returns the line
+     * after its closing fence. Inside a list item the fence and code are indented; that indentation
+     * is removed from the code.
+     */
+    private static int fenced(String[] lines, int start, StringBuilder out, List<String> codeBlocks) {
+        int indent = indentation(lines[start]);
+        StringBuilder code = new StringBuilder();
+        int i = start + 1;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+            code.append(lines[i].substring(Math.min(indent, indentation(lines[i])))).append('\n');
+            i++;
+        }
+        String text = code.toString().replaceAll("\\n$", "");
+        if (codeBlocks != null) {
+            codeBlocks.add(text);
+            out.append("<div class=\"copy\"><a href=\"").append(COPY_LINK).append(codeBlocks.size() - 1).append("\">Copy</a></div>");
+        }
+        out.append("<pre>").append(escape(text)).append("</pre>");
+        return i + 1; // after the closing fence
+    }
+
+    /** The first line from {@code k} on that is not blank ({@code lines.length} if there is none). */
+    private static int nextFilled(String[] lines, int k) {
+        while (k < lines.length && lines[k].trim().isEmpty()) {
+            k++;
+        }
+        return k;
+    }
+
+    private static int indentation(String line) {
+        int n = 0;
+        while (n < line.length() && Character.isWhitespace(line.charAt(n))) {
+            n++;
+        }
+        return n;
     }
 
     private static void flush(StringBuilder out, List<String> paragraph) {

@@ -93,7 +93,7 @@ public class SettingsTest {
     @Test
     public void automaticLetsClaudeFollowTheUser() {
         String prompt = AssistantService.systemPrompt(settings("Automatic"));
-        assertTrue(prompt, prompt.contains("Answer in the user's language"));
+        assertTrue(prompt, prompt.contains("Answer in the language of the user's latest question"));
         assertFalse(prompt, prompt.contains("{language}"));
     }
 
@@ -101,7 +101,7 @@ public class SettingsTest {
     public void fixedLanguageIsInTheSystemPrompt() {
         String prompt = AssistantService.systemPrompt(settings("Dutch"));
         assertTrue(prompt, prompt.contains("Always answer in Dutch"));
-        assertFalse(prompt, prompt.contains("Answer in the user's language"));
+        assertFalse(prompt, prompt.contains("Answer in the language of the user's latest question"));
     }
 
     @Test

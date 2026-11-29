@@ -62,6 +62,8 @@ This guide is for people who build, change or release the AI Assistant. For inst
   mvn package -Doie.home=/opt/openintegrationengine
   ```
 
+  Maven warns about each of these (*'dependencies.dependency.scope' for ... is deprecated*, *future Maven versions might no longer support building such malformed projects*). The warnings are expected and harmless today: the jars come from the engine and must not be packaged. If a future Maven drops `system` scope, install them into the local repository with `mvn install:install-file` like the jars above and make them `provided`.
+
 - **Without an OIE installation** (Linux, macOS, CI), the scripts the build workflow uses take both from the engine's GitHub release, checked against its SHA-256:
 
   ```bash
@@ -336,26 +338,31 @@ It uses the same REST API and the same 800 ms polling, so masking, permissions, 
 mvn test
 ```
 
-There are 100 tests (JUnit 4). They need no engine, no network and no API key.
+There are over 240 tests (JUnit 4; `mvn test` prints the current count). They need no engine, no network and no API key. Each test class runs in its own JVM (`reuseForks=false`): OIE's client and server jars both hold `com.mirth.connect.plugins` classes, signed differently, and cannot share one class loader.
 
 | Test | Covers |
 | --- | --- |
-| `AssistantServiceTest` (12) | With a scripted model loop and Mockito fakes for the OIE controllers: a tool the user has no permission for is skipped; an action is not proposed without *Run AI Assistant actions*, is checked again for the approver, runs once when approved and not when rejected; *Review before sending* withholds data, masks edits again, and can withhold the question itself; the data audit records IDs and counts but no content; cancelling while an action waits runs nothing; a job belongs to its user |
-| `MaskerTest` (16) | HL7 ER7 and XML rules, the encoded separator after a masked last field, person segments, credentials, GDT raw and XML, BSN, own patterns |
-| `EdifactMaskerTest` (14) | MEDLAB and MEDSPE, raw and XML, trade messages untouched, ZKH and AFD readable |
-| `FhirMaskerTest` (9) | Person resources in JSON and XML, personal extensions, identifiers, reference displays, narratives, Bundles, FHIR escaped inside tool XML, other resources left readable |
-| `ChannelEditorTest` (8) | Version attributes (also nested), wrappers, malformed XML, credentials emptied, descriptions and generated scripts |
-| `ConversationStoreTest` (7) | Saving, listing and loading per user, replacing, expiry, damaged files, Markdown export, titles |
-| `ChannelOverviewTest` (7) | The overview of a channel, default scripts, connectors limited by `metaDataIds`, secrets hidden in settings and URLs, Configuration Map keys found |
-| `SuggestionsTest` (4) | Suggested questions: the kind of every context text the clients send, none without context, the fixed response language with English for Automatic and unknown names, every language complete |
-| `LineDiffTest` (8) | Diff for the approval dialog: one changed line in a long script, added and removed lines, separate and merged hunks, new, emptied and unchanged scripts, the fallback for very large changes, elements paired by name or position, moved, new and removed elements |
-| `ChannelCheckTest` (11) | Check channel on a sample channel: a clean channel has no findings; disabled destinations, rules and steps; credentials in scripts and settings by location without their value; calls to unlinked code templates; remote destinations without a queue; Development storage and pruning off; logging in per-message scripts only; the order of the findings; the report; 100 channels in one report |
-| `UsagesTest` (8) | Find usages: Configuration Map keys in scripts and settings, map variables by map, function definitions and calls (not methods), channels by Channel Writer, router and ID, no code or values in the result, the 300 limit |
-| `ModelListTest` (6) | Newest first without duplicates, the fixed list with its reason, a saved model that is no longer listed |
-| `SettingsTest` (7) | Defaults and limits (review, keep days, language), updates that keep what is not given, the language in the system prompt |
-| `engine/FallbackTest`, `HistoryTest`, `UsageTest` (2 each) | Fallback handling, history JSON, usage lines |
-| `client/MarkdownTest` (5) | The file name *Save answer* gives (the first heading, cleaned of emphasis and characters Windows forbids), and the Copy link and exact text of each code block |
-| `client/ClaudeSettingsPanelTest` (1) | The cache share in the token figures |
+| `AssistantServiceTest` | With a scripted model loop and Mockito fakes for the OIE controllers: a tool the user has no permission for is skipped; an action is not proposed without *Run AI Assistant actions*, is checked again for the approver, runs once when approved and not when rejected; *Review before sending* withholds data, masks edits again, and can withhold the question itself; the data audit records IDs and counts but no content; cancelling while an action waits runs nothing; a job belongs to its user |
+| `MaskerTest` | HL7 ER7 and XML rules, the encoded separator after a masked last field, person segments, credentials, GDT raw and XML, BSN, own patterns |
+| `EdifactMaskerTest` | MEDLAB and MEDSPE, raw and XML, trade messages untouched, ZKH and AFD readable |
+| `FhirMaskerTest` | Person resources in JSON and XML, personal extensions, identifiers, reference displays, narratives, Bundles, FHIR escaped inside tool XML, other resources left readable |
+| `ChannelEditorTest` | Version attributes (also nested), wrappers, malformed XML, credentials emptied, descriptions and generated scripts |
+| `ConversationStoreTest` | Saving, listing and loading per user, replacing, expiry, damaged files, Markdown export, titles |
+| `ChannelOverviewTest` | The overview of a channel, default scripts, connectors limited by `metaDataIds`, secrets hidden in settings and URLs, Configuration Map keys found |
+| `SuggestionsTest` | Suggested questions: the kind of every context text the clients send, none without context, the fixed response language with English for Automatic and unknown names, every language complete |
+| `LineDiffTest` | Diff for the approval dialog: one changed line in a long script, added and removed lines, separate and merged hunks, new, emptied and unchanged scripts, the fallback for very large changes, elements paired by name or position, moved, new and removed elements |
+| `ChannelCheckTest` | Check channel on a sample channel: a clean channel has no findings; disabled destinations, rules and steps; credentials in scripts and settings by location without their value; calls to unlinked code templates; remote destinations without a queue; Development storage and pruning off; logging in per-message scripts only; the order of the findings; the report; 100 channels in one report |
+| `UsagesTest` | Find usages: Configuration Map keys in scripts and settings, map variables by map, function definitions and calls (not methods), channels by Channel Writer, router and ID, no code or values in the result, the 300 limit |
+| `ModelListTest` | Newest first without duplicates, the fixed list with its reason, a saved model that is no longer listed |
+| `SettingsTest` | Defaults and limits (review, keep days, language), updates that keep what is not given, the language in the system prompt |
+| `engine/FallbackTest`, `HistoryTest`, `UsageTest` | Fallback handling, history JSON, usage lines |
+| `client/MarkdownTest` | The file name *Save answer* gives (the first heading, cleaned of emphasis and characters Windows forbids), and the Copy link and exact text of each code block |
+| `client/ClaudeSettingsPanelTest` | The cache share in the token figures |
+| `OieToolsTest` | Every tool has an OIE operation in `OieTools.OPERATIONS` (the permission check fails closed without one); action and read tools; a channel change saved at the revision Claude read, and refused when the channel changed in the meantime; a new channel gets a new ID, revision 0 and is created disabled; duplicate names refused, also when created in the meantime |
+| `ClaudeServletTest` | The REST layer's statuses: empty question and invalid JSON 400, channel restrictions 403, another user's or an expired job 404, a busy conversation or a decision that is no longer waiting 409, invalid mask patterns 400 and not saved |
+| `EngineLoaderTest` | The engine's class loader: host, OIE, JDK and logging classes from the parent, the SDK and its libraries child-first |
+| `PermissionsTest` | Every REST operation has one of the three permissions, the plugin-property operations only under *Manage AI Assistant settings*, task names and permission names that must not change |
+| `ClaudeServicePluginTest` | The plugin raises its logger to INFO only when log4j2.properties sets no level for it |
 
 Masking is the part where a mistake hurts most: when you touch a masker, run it over the test messages in `src/test/resources` and check the output by eye as well.
 

@@ -235,6 +235,7 @@ The extension adds three permissions (visible in the RBAC extension):
 - **Use AI Assistant**: chat (read only)
 - **Run AI Assistant actions**: approve proposed actions
 - **Manage AI Assistant settings**: change the API key, model and mask patterns, test the connection
+  (it also covers the engine's generic plugin-properties operations, where the settings are stored)
 
 Before 2.0.0 they were called *... Claude Assistant ...*. An access-control extension sees the new names as new permissions: after upgrading from 1.x, grant them once to the roles that had the old ones. The names stay the same from 2.0.0 on.
 
@@ -262,7 +263,7 @@ was reviewed. The content itself is never logged.
    
    <img width="1060" height="1092" alt="image" src="https://github.com/user-attachments/assets/c66901a0-16f4-4f53-ae35-5b3030cc1d5a" />
 
-4. Defaults: model `claude-opus-5`, effort `high`, at most 25 tool calls per question, response
+3. Defaults: model `claude-opus-5`, effort `high`, at most 25 tool calls per question, response
    language *Automatic* (the assistant answers in the language of the question). The **Model** list comes
    from Anthropic's Models API for your key (newest first, refreshed daily), so new models appear
    without a plugin update; without a connection a fixed list is shown. Pick a fixed language in

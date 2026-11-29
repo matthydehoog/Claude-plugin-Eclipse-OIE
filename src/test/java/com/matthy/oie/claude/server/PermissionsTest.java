@@ -70,6 +70,19 @@ public class PermissionsTest {
     }
 
     @Test
+    public void onlyTheSettingsPermissionCoversThePluginProperties() {
+        // The settings are plugin properties: the engine's generic get/set must need "Manage AI Assistant settings".
+        com.mirth.connect.model.ExtensionPermission[] permissions = Permissions.all(permission -> new String[] { "op:" + permission });
+        for (com.mirth.connect.model.ExtensionPermission p : permissions) {
+            List<String> ops = Arrays.asList(p.getOperationNames());
+            boolean settings = ClaudeServletInterface.PERMISSION_SETTINGS.equals(p.getDisplayName());
+            assertTrue(p.getDisplayName() + " keeps its own operations", ops.contains("op:" + p.getDisplayName()));
+            assertEquals(p.getDisplayName(), settings, ops.contains("getPluginProperties"));
+            assertEquals(p.getDisplayName(), settings, ops.contains("setPluginProperties"));
+        }
+    }
+
+    @Test
     public void permissionsAndOperationsShareTheGroupName() {
         // RBAC maps an operation to its permission by "<extension name>#<operation>": the permissions
         // must use the same extension name as the servlet (PERMISSION_GROUP).

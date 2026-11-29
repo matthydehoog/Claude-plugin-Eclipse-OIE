@@ -198,7 +198,7 @@ public class AssistantService {
      */
     static String systemPrompt(Settings settings) {
         String language = settings.automaticLanguage()
-                ? "Answer in the user's language, concisely and concretely."
+                ? "Answer in the language of the user's latest question, concisely and concretely, whatever language the server data or earlier messages are in. Keep code, identifiers and quoted error messages as they are."
                 : "Always answer in " + settings.responseLanguage + ", concisely and concretely, whatever language the question, the server data or earlier messages are in. Keep code, identifiers and quoted error messages as they are.";
         // With another provider the model is not Claude: tell it which model it is, so it does not
         // take the plugin's name for its own when the user asks.
@@ -764,7 +764,9 @@ public class AssistantService {
     private boolean authorized(int userId, String address, String tool) {
         String operation = OieTools.OPERATIONS.get(tool);
         if (operation == null) {
-            return true;
+            // Fails closed: every tool must name the OIE operation it needs (OieToolsTest checks this).
+            logger.warn("AI Assistant: tool " + tool + " has no OIE permission mapped; refused");
+            return false;
         }
         try {
             return ControllerFactory.getFactory().createAuthorizationController()

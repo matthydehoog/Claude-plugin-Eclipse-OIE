@@ -263,17 +263,31 @@ function markdown(md, withCopy) {
         para = [];
     };
     let i = 0;
+    // The first line from k on that is not blank (lines.length if there is none).
+    const nextFilled = (k) => {
+        while (k < lines.length && !lines[k].trim()) k++;
+        return k;
+    };
+    // A fenced code block from the fence at line i; also inside a list item, where the fence and
+    // the code are indented: that indentation is removed from the code.
+    const fenced = () => {
+        const indent = lines[i].match(/^\s*/)[0].length;
+        const code = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+            const own = lines[i].match(/^\s*/)[0].length;
+            code.push(lines[i++].slice(Math.min(indent, own)));
+        }
+        i++;
+        const block = "<pre><code>" + esc(code.join("\n")) + "</code></pre>";
+        return withCopy ? '<div class="claude-code"><button type="button" class="btn claude-copy" data-copy="1" title="Copy this code block">Copy</button>' + block + "</div>" : block;
+    };
     while (i < lines.length) {
         const line = lines[i];
         const t = line.trim();
         if (t.startsWith("```")) {
             flush();
-            const code = [];
-            i++;
-            while (i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i++]);
-            i++;
-            const block = "<pre><code>" + esc(code.join("\n")) + "</code></pre>";
-            out += withCopy ? '<div class="claude-code"><button type="button" class="btn claude-copy" data-copy="1" title="Copy this code block">Copy</button>' + block + "</div>" : block;
+            out += fenced();
             continue;
         }
         if (!t) { flush(); i++; continue; }
@@ -301,13 +315,21 @@ function markdown(md, withCopy) {
             flush();
             const ordered = ORDERED.test(line);
             const item = ordered ? ORDERED : UNORDERED;
-            out += ordered ? "<ol>" : "<ul>";
+            // start: keep the number the list begins with (e.g. a list that continues after a paragraph).
+            out += ordered ? '<ol start="' + parseInt(t, 10) + '">' : "<ul>";
             while (i < lines.length && item.test(lines[i])) {
                 out += "<li>" + inline(lines[i].match(item)[1]);
                 i++;
-                // Continuation lines and nested items stay inside the same item.
-                while (i < lines.length && lines[i].trim() && /^\s/.test(lines[i])) out += "<br>" + inline(lines[i++].trim());
+                // Indented continuation lines, code blocks and nested items stay inside the same
+                // item, also after a blank line.
+                for (let n = nextFilled(i); n < lines.length && /^\s/.test(lines[n]); n = nextFilled(i)) {
+                    i = n;
+                    out += lines[i].trim().startsWith("```") ? fenced() : "<br>" + inline(lines[i++].trim());
+                }
                 out += "</li>";
+                // A blank line between two items does not end the list.
+                const n = nextFilled(i);
+                if (n < lines.length && item.test(lines[n])) i = n;
             }
             out += ordered ? "</ol>" : "</ul>";
             continue;
