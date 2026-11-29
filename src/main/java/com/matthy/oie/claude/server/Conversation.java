@@ -47,6 +47,11 @@ public class Conversation {
         this.created = created;
     }
 
+    /** A short ID for log lines (the first 6 characters of the conversation ID). */
+    public String logId() {
+        return id.length() > 6 ? id.substring(0, 6) : id;
+    }
+
     public synchronized Object history() {
         return history;
     }

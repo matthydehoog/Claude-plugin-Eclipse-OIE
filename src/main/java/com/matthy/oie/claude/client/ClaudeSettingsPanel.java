@@ -123,6 +123,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
     private final JComboBox<String> effortBox = new JComboBox<>(EFFORTS);
     private final JComboBox<String> languageBox = new JComboBox<>(LANGUAGE_LABELS);
     private final JSpinner maxToolCalls = new JSpinner(new SpinnerNumberModel(25, 1, 100, 1));
+    private final JSpinner maxRunning = new JSpinner(new SpinnerNumberModel(20, 1, 200, 1));
     private final JComboBox<String> reviewBox = new JComboBox<>(REVIEW_LABELS);
     private final JComboBox<String> dataTypeBox = new JComboBox<>(DATA_TYPE_LABELS);
     /** Shown while "Test data only" is chosen. */
@@ -195,6 +196,10 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         form.add(languageBox, "wrap, w 260!");
         form.add(new JLabel("Max. tool calls per question:"));
         form.add(maxToolCalls, "wrap, w 80!");
+        form.add(new JLabel("Max. running questions:"));
+        form.add(maxRunning, "wrap, w 80!");
+        form.add(new JLabel(""));
+        form.add(new JLabel("<html>Questions that may run at the same time on this server, for all users together. A question that waits for an approval or review counts as running. Each user can run at most 3.</html>"), "wrap, w 600!");
         form.add(new JLabel("Review before sending:"));
         form.add(reviewBox, "wrap, w 360!");
         form.add(new JLabel(""));
@@ -274,6 +279,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         effortBox.addActionListener(e -> markChanged());
         languageBox.addActionListener(e -> markChanged());
         maxToolCalls.addChangeListener(e -> markChanged());
+        maxRunning.addChangeListener(e -> markChanged());
         reviewBox.addActionListener(e -> markChanged());
         dataTypeBox.addActionListener(e -> {
             markChanged();
@@ -374,6 +380,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         body.put("effort", String.valueOf(effortBox.getSelectedItem()));
         body.put("responseLanguage", LANGUAGES[Math.max(0, languageBox.getSelectedIndex())]);
         body.put("maxToolCalls", (Integer) maxToolCalls.getValue());
+        body.put("maxRunningQuestions", (Integer) maxRunning.getValue());
         body.put("reviewBeforeSending", REVIEWS[Math.max(0, reviewBox.getSelectedIndex())]);
         body.put("keepConversationsDays", (Integer) keepDays.getValue());
         body.put("dataType", DATA_TYPES[Math.max(0, dataTypeBox.getSelectedIndex())]);
@@ -419,6 +426,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
             effortBox.setSelectedItem(s.path("effort").asText("high"));
             languageBox.setSelectedIndex(Math.max(0, java.util.Arrays.asList(LANGUAGES).indexOf(s.path("responseLanguage").asText("Automatic"))));
             maxToolCalls.setValue(s.path("maxToolCalls").asInt(25));
+            maxRunning.setValue(Math.max(1, Math.min(200, s.path("maxRunningQuestions").asInt(20))));
             reviewBox.setSelectedIndex(Math.max(0, java.util.Arrays.asList(REVIEWS).indexOf(s.path("reviewBeforeSending").asText("data"))));
             keepDays.setValue(Math.max(0, Math.min(365, s.path("keepConversationsDays").asInt(0))));
         dataTypeBox.setSelectedIndex(Math.max(0, java.util.Arrays.asList(DATA_TYPES).indexOf(s.path("dataType").asText("production"))));

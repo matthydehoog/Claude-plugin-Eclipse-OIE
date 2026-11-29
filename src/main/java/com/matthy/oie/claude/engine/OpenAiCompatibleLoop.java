@@ -14,6 +14,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -32,6 +35,7 @@ import com.matthy.oie.claude.server.ModelLoop;
 public final class OpenAiCompatibleLoop implements ModelLoop {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final Logger LOG = LogManager.getLogger(OpenAiCompatibleLoop.class);
     /** Marks a saved conversation as this loop's, so Claude's and this loop's histories are never mixed. */
     private static final String HISTORY_KEY = "openAiMessages";
     private static final int MAX_ERROR_BODY = 500;
@@ -89,18 +93,25 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
 
     @Override
     public void run(ChatJob job, String userText) {
+        String conversation = job.conversation().logId();
+        SdkModelLoop.Usage question = new SdkModelLoop.Usage();
         try {
-            loop(job, userText);
+            loop(job, userText, conversation, question);
         } catch (Throwable t) {
             if (!job.isCancelled()) {
+                LOG.warn("AI Assistant job failed (conversation " + conversation + "): " + describe(t), t);
                 job.clearPartial();
                 job.emit("error", describe(t));
                 job.finish(ChatJob.State.ERROR);
             }
+        } finally {
+            if (question.calls > 0) {
+                LOG.info(question.describe(conversation));
+            }
         }
     }
 
-    private void loop(ChatJob job, String userText) throws Exception {
+    private void loop(ChatJob job, String userText, String conversation, SdkModelLoop.Usage question) throws Exception {
         ArrayNode history = history(job.conversation());
         synchronized (history) {
             history.addObject().put("role", "user").put("content", userText);
@@ -109,6 +120,7 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         boolean limitReached = false;
         while (!job.isCancelled()) {
             JsonNode message = complete(history, limitReached);
+            logUsage(conversation, question, message);
             if (job.isCancelled()) {
                 return;
             }
@@ -194,13 +206,41 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new ApiException(response.statusCode(), response.body());
         }
-        JsonNode choice = JSON.readTree(response.body()).path("choices").path(0);
+        JsonNode root = JSON.readTree(response.body());
+        JsonNode choice = root.path("choices").path(0);
         if (!choice.path("message").isObject()) {
             throw new IllegalStateException("The model server returned no answer: " + shorten(response.body()));
         }
         ObjectNode message = ((ObjectNode) choice.path("message")).deepCopy();
         message.put("finish_reason", choice.path("finish_reason").asText(""));
+        // For the log only; the loop copies just role, content and tool_calls into the history.
+        message.put("response_model", root.path("model").asText(model));
+        message.set("response_usage", root.path("usage").deepCopy());
         return message;
+    }
+
+    /**
+     * One line per API call in the server log, in the same form as for Claude. OpenAI counts cached
+     * tokens inside prompt_tokens; here "input" is the uncached part, as in Anthropic's usage. Servers
+     * that report no usage (some local ones) get a line that says so.
+     */
+    static String usageLine(String conversation, int call, JsonNode message, SdkModelLoop.Usage question) {
+        JsonNode usage = message.path("response_usage");
+        String line = "AI Assistant usage: conversation " + conversation + " call " + call + ", model " + message.path("response_model").asText("?");
+        String stop = ", stop " + (message.path("finish_reason").asText("").isEmpty() ? "?" : message.path("finish_reason").asText());
+        if (!usage.isObject()) {
+            question.calls++;
+            return line + ", usage not reported by the model server" + stop;
+        }
+        long prompt = usage.path("prompt_tokens").asLong(0);
+        long cached = usage.path("prompt_tokens_details").path("cached_tokens").asLong(0);
+        long output = usage.path("completion_tokens").asLong(0);
+        question.add(Math.max(0, prompt - cached), cached, 0, output);
+        return line + ", input " + Math.max(0, prompt - cached) + ", cache read " + cached + ", output " + output + stop;
+    }
+
+    private static void logUsage(String conversation, SdkModelLoop.Usage question, JsonNode message) {
+        LOG.info(usageLine(conversation, question.calls + 1, message, question));
     }
 
     private static ArrayNode history(Conversation conversation) {

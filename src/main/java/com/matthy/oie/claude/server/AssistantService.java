@@ -100,6 +100,12 @@ public class AssistantService {
     /** Set when the plugin is uninstalled: until the restart, nothing new is saved. */
     private volatile boolean uninstalled;
     private final Map<String, ChatJob> jobs = new ConcurrentHashMap<>();
+    private final Object jobStartLock = new Object();
+    /**
+     * Running questions per user: a few browser tabs or the web and Swing client side by side
+     * (package-private, lowered in tests). The limit for the whole server is a setting.
+     */
+    int maxJobsPerUser = 3;
 
     private EngineLoader engine;
     private String engineError;
@@ -393,25 +399,30 @@ public class AssistantService {
             throw new IllegalStateException("No Anthropic API key is set yet. Enter one under Settings > AI Assistant.");
         }
         Conversation conversation;
-        if (conversationId == null || conversationId.isBlank()) {
-            conversation = new Conversation(userId);
-            conversations.put(conversation.id, conversation);
-        } else {
-            conversation = conversations.get(conversationId);
-            if (conversation == null || conversation.userId != userId) {
-                throw new IllegalArgumentException("Conversation not found or expired. Start a new conversation.");
-            }
-        }
         ChatJob job;
-        synchronized (conversation) {
-            if (conversation.activeJob != null && !isFinished(conversation.activeJob)) {
-                throw new IllegalStateException("The AI Assistant is still working on your previous question.");
+        // One lock around the count and the registration, so two questions at the same moment cannot
+        // both pass the limits.
+        synchronized (jobStartLock) {
+            checkJobLimits(userId);
+            if (conversationId == null || conversationId.isBlank()) {
+                conversation = new Conversation(userId);
+                conversations.put(conversation.id, conversation);
+            } else {
+                conversation = conversations.get(conversationId);
+                if (conversation == null || conversation.userId != userId) {
+                    throw new IllegalArgumentException("Conversation not found or expired. Start a new conversation.");
+                }
             }
-            job = new ChatJob(conversation, address, masked);
-            conversation.activeJob = job;
-            conversation.lastUsed = System.currentTimeMillis();
+            synchronized (conversation) {
+                if (conversation.activeJob != null && !isFinished(conversation.activeJob)) {
+                    throw new IllegalStateException("The AI Assistant is still working on your previous question.");
+                }
+                job = new ChatJob(conversation, address, masked);
+                conversation.activeJob = job;
+                conversation.lastUsed = System.currentTimeMillis();
+            }
+            jobs.put(job.id, job);
         }
-        jobs.put(job.id, job);
         if (!masked) {
             job.emit("info", "Masking is off for this question: data is sent to the AI model unmasked (server set to "
                     + (Settings.DATA_TEST.equals(settings.dataType) ? "test data only" : "mixed data") + ").");
@@ -894,6 +905,38 @@ public class AssistantService {
         } catch (Exception e) {
             logger.warn("Could not write AI Assistant audit event", e);
         }
+    }
+
+    /**
+     * Every running question holds a thread, also while it waits up to ACTION_TIMEOUT_MINUTES for an
+     * approval or a review. These limits keep the number of those threads bounded.
+     */
+    private void checkJobLimits(int userId) {
+        int running = 0;
+        int runningForUser = 0;
+        for (ChatJob j : jobs.values()) {
+            if (!isFinished(j)) {
+                running++;
+                if (j.conversation.userId == userId) {
+                    runningForUser++;
+                }
+            }
+        }
+        if (runningForUser >= maxJobsPerUser) {
+            throw new IllegalStateException("You already have " + questions(runningForUser) + " running, which is the maximum."
+                    + " Wait for one to finish, or stop one (also one that is waiting for your approval).");
+        }
+        int maxJobs = settings.maxRunningQuestions;
+        if (running >= maxJobs) {
+            logger.warn("AI Assistant: question from user " + userId + " refused, " + questions(running) + (running == 1 ? " is" : " are") + " running (maximum " + maxJobs
+                    + ", see Settings > AI Assistant > Max. running questions).");
+            throw new IllegalStateException("The AI Assistant is busy: " + questions(running) + (running == 1 ? " is" : " are") + " running on this server. Try again in a moment.");
+        }
+    }
+
+    /** "1 question", "3 questions". */
+    private static String questions(int n) {
+        return n + (n == 1 ? " question" : " questions");
     }
 
     private static boolean isFinished(ChatJob job) {

@@ -105,6 +105,7 @@ The key is stored encrypted on the server and never sent back to the Administrat
 | Model | `claude-opus-5` | The Claude model that answers. The list shows the models your API key can use, newest first, as Anthropic reports them; you can also type a model ID |
 | Effort | `high` | How hard the assistant thinks; lower is faster and cheaper |
 | Max tool calls | 25 | Lookups the assistant may do for one question |
+| Max running questions | 20 | Questions that may run at the same time on this server, for all users together (1 to 200); a question waiting for an approval or review counts as running. Each user can run at most 3 |
 | Response language | Automatic | Automatic answers in the language of the question; a fixed language always answers in that language |
 | Review before sending | Message content, logs and events | Which outgoing data you see, can edit and must approve first (see *Review before sending*) |
 | Data on this server | Production data only | Test data only, Mixed data or Production data only: whether users may turn masking off (see *Turning masking off for test data*) |
@@ -522,6 +523,10 @@ Each model call writes a usage line (tokens and cache hits) to the OIE server lo
 AI Assistant usage: conversation 3fa1 question, 4 calls: input 1.204 (cache read 18.450, cache write 2.310), output 612 tokens
 ```
 
+OpenAI-compatible providers and Mistral write the same lines, with the cached tokens the server reports as *cache read* and *cache write* always 0. A server that reports no token counts (some local ones) gets *usage not reported by the model server*. A failed question is logged as a warning with the reason.
+
+**Running questions.** Each user can have 3 questions running at the same time, and the server 20 in total (*Max running questions* in *Settings > AI Assistant*). A question waiting for your approval or review counts as running, for at most 15 minutes. Above the limit a new question is refused with a message; stop a question you no longer need, or wait for one to finish.
+
 ## No internet and proxies
 
 Without internet only the assistant stops. Channels, message processing and both Administrators keep working, and the plugin makes no connections at startup or in the background.
@@ -554,6 +559,8 @@ Connecting times out after 10 seconds and is tried three times, so you get the m
 | "Skipped …: you do not have the OIE permission" | Your role lacks the OIE permission for that tool | Ask an administrator for the permission (see *Permissions*), or ask something else |
 | Spend lower than the Console | Today's costs not reported yet by the Cost API | Wait or use the Console's Billing page |
 | No AI Assistant items in the Ctrl+K palette search | Web admin bug before the Dashboard has loaded | Open the Dashboard first |
+| "You already have 3 questions running" | Each user can run at most 3 questions, also ones waiting for your approval | Stop one, or decide on the open approvals |
+| "The AI Assistant is busy" | The server runs as many questions as *Max running questions* allows | Try again in a moment, or raise the setting |
 | Answer stops with tool-call limit reached | Question needs more lookups than *Max tool calls* | Narrow the question or raise the limit |
 | Notes, report text or a code show as `***` | Masking by design: NTE comments and HL7 values over 30 characters are hidden from the AI model | Normal; ask about structure and codes, or read the text yourself in the message browser |
 

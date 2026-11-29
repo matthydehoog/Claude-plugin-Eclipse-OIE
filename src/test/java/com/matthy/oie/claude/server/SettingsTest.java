@@ -51,6 +51,30 @@ public class SettingsTest {
     }
 
     @Test
+    public void maxRunningQuestionsDefaultsTo20AndIsLimited() throws Exception {
+        Settings settings = review("data");
+        assertEquals(20, settings.maxRunningQuestions);
+        assertEquals(20, Settings.fromProperties(Settings.defaults(), null).maxRunningQuestions);
+        // Settings saved before this setting existed have no value: the default applies.
+        java.util.Properties old = Settings.defaults();
+        old.remove("maxRunningQuestions");
+        assertEquals(20, Settings.fromProperties(old, null).maxRunningQuestions);
+
+        Settings five = settings.merge(MAPPER.readTree("{\"maxRunningQuestions\":5}"));
+        assertEquals(5, five.maxRunningQuestions);
+        assertEquals(5, five.merge(MAPPER.readTree("{\"effort\":\"low\"}")).maxRunningQuestions);
+        assertEquals(200, settings.merge(MAPPER.readTree("{\"maxRunningQuestions\":9999}")).maxRunningQuestions);
+        assertEquals(20, settings.merge(MAPPER.readTree("{\"maxRunningQuestions\":0}")).maxRunningQuestions);
+        // without API keys, so no encryptor is needed to store them
+        Settings stored = new Settings("", "", "claude-opus-5", "high", 25, "", null, "data", 0, null, null, null, 5);
+        assertEquals("5", stored.toProperties(null).getProperty("maxRunningQuestions"));
+        assertEquals(5, Settings.fromProperties(stored.toProperties(null), null).maxRunningQuestions);
+        com.fasterxml.jackson.databind.node.ObjectNode json = MAPPER.createObjectNode();
+        five.writeTo(json);
+        assertEquals(5, json.path("maxRunningQuestions").asInt());
+    }
+
+    @Test
     public void dataTypeDefaultsToProductionAndDecidesWhetherMaskingCanBeTurnedOff() throws Exception {
         Settings production = review("data");
         assertEquals(Settings.DATA_PRODUCTION, production.dataType);

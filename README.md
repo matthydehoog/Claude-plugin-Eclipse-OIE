@@ -263,7 +263,8 @@ was reviewed. The content itself is never logged.
    
    <img width="1060" height="1092" alt="image" src="https://github.com/user-attachments/assets/c66901a0-16f4-4f53-ae35-5b3030cc1d5a" />
 
-3. Defaults: model `claude-opus-5`, effort `high`, at most 25 tool calls per question, response
+3. Defaults: model `claude-opus-5`, effort `high`, at most 25 tool calls per question, at most 20
+   questions running at the same time on the server (*Max. running questions*), response
    language *Automatic* (the assistant answers in the language of the question). The **Model** list comes
    from Anthropic's Models API for your key (newest first, refreshed daily), so new models appear
    without a plugin update; without a connection a fixed list is shown. Pick a fixed language in
