@@ -38,10 +38,11 @@ public class SdkModelReader implements ModelReader {
 
     @Override
     public String list(String apiKey) throws Exception {
-        Thread thread = Thread.currentThread();
-        ClassLoader previous = thread.getContextClassLoader();
-        // Jackson and Kotlin reflection look classes up through the context class loader.
-        thread.setContextClassLoader(SdkModelReader.class.getClassLoader());
+        // Restores the class loader also when building the client fails (issue #101).
+        return SdkModelLoop.withEngineLoader(() -> listInEngineLoader(apiKey));
+    }
+
+    private static String listInEngineLoader(String apiKey) {
         AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder().apiKey(apiKey).timeout(TIMEOUT).maxRetries(SdkModelLoop.MAX_RETRIES);
         String baseUrl = System.getProperty("oie.claude.baseUrl");
         if (baseUrl != null && !baseUrl.isBlank()) {
@@ -67,7 +68,6 @@ public class SdkModelReader implements ModelReader {
             throw new IllegalStateException(SdkModelLoop.unreachable(e));
         } finally {
             client.close();
-            thread.setContextClassLoader(previous);
         }
     }
 

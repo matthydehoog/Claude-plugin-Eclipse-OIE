@@ -43,10 +43,11 @@ public final class SdkConnectionTester implements ConnectionTester {
 
     @Override
     public String probe(String apiKey, String model) throws Exception {
-        Thread thread = Thread.currentThread();
-        ClassLoader previous = thread.getContextClassLoader();
-        // Jackson and Kotlin reflection look classes up through the context class loader.
-        thread.setContextClassLoader(SdkConnectionTester.class.getClassLoader());
+        // Restores the class loader also when building the client fails (issue #101).
+        return SdkModelLoop.withEngineLoader(() -> probeInEngineLoader(apiKey, model));
+    }
+
+    private static String probeInEngineLoader(String apiKey, String model) {
         // No retries: the test should show the first answer, not wait out a back-off.
         AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder().apiKey(apiKey).timeout(TIMEOUT).maxRetries(0);
         String server = "api.anthropic.com";
@@ -112,7 +113,6 @@ public final class SdkConnectionTester implements ConnectionTester {
             return out.toString();
         } finally {
             client.close();
-            thread.setContextClassLoader(previous);
         }
     }
 
