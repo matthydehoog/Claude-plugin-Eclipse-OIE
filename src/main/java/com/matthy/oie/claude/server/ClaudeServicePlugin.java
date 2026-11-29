@@ -13,7 +13,9 @@ import java.util.Properties;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.config.LoggerConfig;
 
 import com.matthy.oie.claude.shared.ClaudeServletInterface;
 import com.mirth.commons.encryption.Encryptor;
@@ -36,9 +38,26 @@ public class ClaudeServicePlugin implements ServicePlugin {
     @Override
     public void init(Properties properties) {
         // OIE's root logger is at ERROR; raise only this plugin to INFO so the per-call usage
-        // lines (tokens, cache reads/writes) show up in Dashboard > Server Log.
-        Configurator.setLevel("com.matthy.oie.claude", Level.INFO);
+        // lines (tokens, cache reads/writes) show up in Dashboard > Server Log, unless the admin
+        // set a level for it in log4j2.properties.
+        defaultToInfo("com.matthy.oie.claude");
         service = new AssistantService(load(stored(properties)));
+    }
+
+    /**
+     * Sets the logger to INFO only when no level is configured for it or a parent package, so a level
+     * from log4j2.properties (say WARN or OFF) wins. Returns whether it changed the level.
+     */
+    static boolean defaultToInfo(String loggerName) {
+        if (!(LogManager.getContext(false) instanceof LoggerContext)) {
+            return false;
+        }
+        LoggerConfig config = ((LoggerContext) LogManager.getContext(false)).getConfiguration().getLoggerConfig(loggerName);
+        if (!config.getName().isEmpty()) {
+            return false; // the admin's own (or a parent package's) logger: keep its level
+        }
+        Configurator.setLevel(loggerName, Level.INFO);
+        return true;
     }
 
     /**

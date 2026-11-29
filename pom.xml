@@ -176,6 +176,33 @@
       <version>2.13.0</version>
       <scope>test</scope>
     </dependency>
+    <!-- OIE's ObjectXMLSerializer (OieToolsTest copies and creates channels); the versions OIE ships in server-lib. -->
+    <dependency>
+      <groupId>com.thoughtworks.xstream</groupId>
+      <artifactId>xstream</artifactId>
+      <version>1.4.20</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>xpp3</groupId>
+      <artifactId>xpp3</artifactId>
+      <version>1.1.4c</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- A JAX-RS implementation, so ClaudeServletTest can build the HTTP error responses; OIE ships this version. -->
+    <dependency>
+      <groupId>org.glassfish.jersey.core</groupId>
+      <artifactId>jersey-common</artifactId>
+      <version>2.22.1</version>
+      <scope>test</scope>
+      <exclusions>
+        <!-- Not needed to build responses; its old POM only adds a build warning. -->
+        <exclusion>
+          <groupId>org.javassist</groupId>
+          <artifactId>javassist</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <!-- Fakes for the OIE controllers in AssistantServiceTest (ControllerFactory and the controllers are abstract classes). -->
     <dependency>
       <groupId>org.mockito</groupId>
@@ -198,6 +225,14 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.6.1</version>
+        <configuration>
+          <!--
+            One JVM per test class: OIE's client and server jars both hold com.mirth.connect.plugins
+            classes, signed differently. In OIE they never share a class loader; in one test JVM the
+            first test that loads a server plugin class breaks every later client plugin test.
+          -->
+          <reuseForks>false</reuseForks>
+        </configuration>
       </plugin>
 
       <!--

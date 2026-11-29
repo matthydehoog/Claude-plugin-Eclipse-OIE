@@ -47,6 +47,38 @@ public class MarkdownTest {
     }
 
     @Test
+    public void aCodeBlockInsideAListItemIsRenderedAsCode() {
+        List<String> blocks = new ArrayList<>();
+        String html = Markdown.toHtml("1. Add this step:\n   ```js\n   var x = 1;\n     if (x) { y(); }\n   ```\n2. Deploy.", blocks);
+        assertEquals(List.of("var x = 1;\n  if (x) { y(); }"), blocks);
+        assertFalse(html, html.contains("```"));
+        assertTrue(html, html.contains("<li>Add this step:<div class=\"copy\">"));
+        assertTrue(html, html.contains("</pre></li><li>Deploy.</li></ol>"));
+    }
+
+    @Test
+    public void blankLinesAroundACodeBlockDoNotRestartTheNumbering() {
+        // How models usually write steps with code: blank lines around the indented block.
+        List<String> blocks = new ArrayList<>();
+        String html = Markdown.toHtml("1. Open the transformer:\n\n   ```\n   Channels\n   ```\n\n2. Add a step:\n\n   ```\n   Add New Step\n   ```\n\n3. Deploy.", blocks);
+        assertEquals(List.of("Channels", "Add New Step"), blocks);
+        assertEquals(1, html.split("<ol", -1).length - 1); // one list, so the steps are numbered 1, 2, 3
+        assertTrue(html, html.contains("<li>Add a step:<div class=\"copy\">"));
+        assertTrue(html, html.endsWith("<li>Deploy.</li></ol>"));
+    }
+
+    @Test
+    public void aListThatContinuesAfterAParagraphKeepsItsNumber() {
+        String html = Markdown.toHtml("1. First\n\nSome text.\n\n2. Second");
+        assertTrue(html, html.contains("<ol start=\"1\"><li>First</li></ol><p>Some text.</p><ol start=\"2\"><li>Second</li></ol>"));
+    }
+
+    @Test
+    public void aParagraphAfterAListEndsTheList() {
+        assertTrue(Markdown.toHtml("- a\n\nAfter.").endsWith("</ul><p>After.</p>"));
+    }
+
+    @Test
     public void withoutAListThereIsNoCopyLink() {
         assertFalse(Markdown.toHtml("```\nx\n```").contains("copy:"));
     }

@@ -102,6 +102,8 @@ public class OieTools {
      * Tools without an entry (server info) need no permission, like OIE's own version/status calls.
      */
     static final Map<String, String> OPERATIONS = Map.ofEntries(
+            // JVM, OS, memory and disk: OIE's "System Information" (GET /system/jvm).
+            Map.entry("oie_server_info", "getJVMInfo"),
             Map.entry("oie_list_channels", "getChannelStatusList"),
             Map.entry("oie_get_channel", "getChannel"),
             Map.entry("oie_channel_scripts", "getChannel"),
@@ -311,7 +313,7 @@ public class OieTools {
 
         read("oie_search_messages", "Searches messages in a channel by status, period or text. Returns per message the ID, date, status per connector and error. With includeContent also the content (masked).", props(
                 "channel", str("Channel ID (UUID) or channel name"),
-                "statuses", arr(enumStr("Message status", MESSAGE_STATUSES), "Bijv. [\"ERROR\"] of [\"QUEUED\"]"),
+                "statuses", arr(enumStr("Message status", MESSAGE_STATUSES), "For example [\"ERROR\"] or [\"QUEUED\"]"),
                 "startDate", str("ISO date/time, e.g. 2026-09-23T00:00:00+02:00"),
                 "endDate", str("ISO date/time"),
                 "textSearch", str("Searches the content (can be slow)"),

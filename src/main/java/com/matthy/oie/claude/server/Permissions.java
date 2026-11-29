@@ -11,7 +11,9 @@ import static com.matthy.oie.claude.shared.ClaudeServletInterface.PERMISSION_GRO
 import static com.matthy.oie.claude.shared.ClaudeServletInterface.PERMISSION_SETTINGS;
 import static com.matthy.oie.claude.shared.ClaudeServletInterface.PERMISSION_USE;
 
+import java.util.Arrays;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import com.matthy.oie.claude.shared.ClaudeServletInterface;
 import com.mirth.connect.client.core.api.util.OperationUtil;
@@ -19,6 +21,13 @@ import com.mirth.connect.model.ExtensionPermission;
 
 /** The plugin's three permissions, grouped under {@link ClaudeServletInterface#PERMISSION_GROUP}. */
 final class Permissions {
+
+    /**
+     * The engine's generic plugin-property operations, also mapped to "Manage AI Assistant settings" (as
+     * the Data Pruner does for its own settings): the settings are stored as plugin properties, so a
+     * role without that permission must not read or change them through /extensions/{name}/properties.
+     */
+    static final String[] PLUGIN_PROPERTY_OPERATIONS = { "getPluginProperties", "setPluginProperties" };
 
     private Permissions() {}
 
@@ -34,6 +43,10 @@ final class Permissions {
                 new ExtensionPermission(PERMISSION_GROUP, PERMISSION_ACTIONS, "Approve actions the AI Assistant proposes: deploy, start/stop, reprocess, send messages, change scripts.",
                         operations.apply(PERMISSION_ACTIONS), new String[] {}),
                 new ExtensionPermission(PERMISSION_GROUP, PERMISSION_SETTINGS, "Change the Anthropic API key, model and masking settings.",
-                        operations.apply(PERMISSION_SETTINGS), ClaudeServletInterface.SETTINGS_TASKS) };
+                        withPluginProperties(operations.apply(PERMISSION_SETTINGS)), ClaudeServletInterface.SETTINGS_TASKS) };
+    }
+
+    private static String[] withPluginProperties(String[] operations) {
+        return Stream.concat(Arrays.stream(operations), Arrays.stream(PLUGIN_PROPERTY_OPERATIONS)).distinct().toArray(String[]::new);
     }
 }
