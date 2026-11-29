@@ -91,12 +91,14 @@ The Mirth Connect Administrator Launcher (MCAL, NextGen, not open source) refuse
 Signing is off unless a keystore is given:
 
 ```bash
-mvn clean package -Dsign.keystore=/path/to/codesign.p12 -Dsign.storepass=...
+SIGN_STOREPASS=... mvn clean package -Dsign.keystore=/path/to/codesign.p12
 ```
 
-or with `sign.skip=false`, `sign.keystore` and `sign.storepass` in a profile of `~/.m2/settings.xml`. The alias is `x-connections` (`-Dsign.alias` to change it). The build verifies the signatures and fails if one is missing. Check a zip by hand with `jarsigner -verify -certs claude-assistant-client.jar`.
+The password is read from the `SIGN_STOREPASS` environment variable, so it stays off the command line; `-Dsign.storepass=...` still works. Or put `sign.skip=false`, `sign.keystore` and `sign.storepass` in a profile of `~/.m2/settings.xml`. The alias is `x-connections` (`-Dsign.alias` to change it). The build verifies the signatures and fails if one is missing. Check a zip by hand with `jarsigner -verify -certs claude-assistant-client.jar`.
 
-On GitHub the key comes from the repository secrets `SIGNING_KEYSTORE_BASE64` (the PKCS12 file in base64) and `SIGNING_STOREPASS`. Pull requests from forks get no secrets and build unsigned; a version tag without the secrets fails, so every release is signed. The keystore itself is never committed.
+On GitHub only release tags are signed. The `build` jobs (pull requests, pushes to `main`, and the tag itself) never see the signing secrets and build unsigned. After they pass, a tag `v<version>` runs the `sign` job: it builds the zip against `OIE_VERSION` (4.6.0, Java 17) without running the tests again, signs it with the secrets `SIGNING_KEYSTORE_BASE64` (the PKCS12 file in base64) and `SIGNING_STOREPASS`, and hands it to the `release` job. Without the secrets the `sign` job fails, so every release is signed. The keystore itself is never committed.
+
+The `sign` job runs in the GitHub environment `release`. To keep the key out of every other job, store the two secrets in that environment (*Settings > Environments > release*) instead of in the repository, and limit its deployment branches and tags to `v*`.
 
 ### What is in the zip
 
@@ -380,7 +382,7 @@ Masking is the part where a mistake hurts most: when you touch a masker, run it 
 
 | Workflow | Does |
 | --- | --- |
-| `build.yml` | On every push to `main`, every pull request and every version tag: builds and tests on OIE 4.6.0 with Java 17, and on 4.7.0 with Java 17 and 21. The engine jars and libraries come from the engine's GitHub release (`download-oie.sh`, `install-oie-jars.sh`, `oie-home.sh`) and are cached. The jars are signed when the signing secrets are set (see *Signing*). The 4.6.0 build runs `check-versions.sh` and keeps the zip as an artifact. On a tag `v<version>` it creates the release with the zip and its SHA-256 (`release.sh`), then calls `catalog-pr.yml`. |
+| `build.yml` | On every push to `main`, every pull request and every version tag: builds and tests on OIE 4.6.0 with Java 17, and on 4.7.0 with Java 17 and 21. The engine jars and libraries come from the engine's GitHub release (`download-oie.sh`, `install-oie-jars.sh`, `oie-home.sh`) and are cached. These builds are never signed. The 4.6.0 build runs `check-versions.sh` and keeps the unsigned zip as an artifact (`claude-assistant-unsigned`). On a tag `v<version>`, after all builds pass, the `sign` job builds and signs the release zip in the `release` environment (see *Signing*), and the `release` job creates the release with that zip and its SHA-256 (`release.sh`), then calls `catalog-pr.yml`. |
 | `catalog-pr.yml` | On a published release, files a pull request to the [OIE Community Store catalog](https://github.com/gibson9583/oie-community-catalog) from the fork `<owner>/oie-community-catalog`, using `oie.json` at the tag. Needs the secret `CATALOG_TOKEN` (a classic PAT with `public_repo`); skipped without it. |
 | `jira-issue.yml` | Creates a Jira issue for every new GitHub issue and comments its key. Needs the variables `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_PROJECT_KEY` and the secret `JIRA_API_TOKEN`. |
 
