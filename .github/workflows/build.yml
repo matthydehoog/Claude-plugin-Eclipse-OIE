@@ -71,38 +71,91 @@ jobs:
           TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: bash .github/scripts/check-versions.sh "${TAG}"
 
-      # The shared, server and client jars are signed with the X Connections code-signing key when
-      # the repository has it (secrets SIGNING_KEYSTORE_BASE64, a PKCS12 file in base64, and
-      # SIGNING_STOREPASS). Pull requests from forks get no secrets and build unsigned; a release
-      # tag without the key fails here, so a release is always signed.
+      # Always unsigned: this job runs for pull requests and pushes to main, and never sees the
+      # signing secrets. The signed zip for a release is built by the `sign` job below.
+      - name: Build and test
+        run: mvn -B package -Doie.version=${{ matrix.oie }} -Doie.home="${OIE_HOME}"
+
+      - name: Keep the zip
+        if: matrix.release
+        uses: actions/upload-artifact@v7
+        with:
+          name: claude-assistant-unsigned
+          path: target/claude-assistant-*.zip
+
+  # Only on a version tag, after every build above passed: builds the release zip against
+  # OIE_VERSION and signs the shared, server and client jars with the X Connections code-signing
+  # key (secrets SIGNING_KEYSTORE_BASE64, a PKCS12 file in base64, and SIGNING_STOREPASS). The
+  # `release` environment can hold those secrets and limit them to v* tags (see docs/development.md,
+  # Signing). A tag without the secrets fails here, so a release is always signed.
+  sign:
+    name: Sign the release zip
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Maven repository
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-oie${{ env.OIE_VERSION }}-${{ hashFiles('pom.xml') }}
+          restore-keys: maven-oie${{ env.OIE_VERSION }}-
+
+      - name: Cache the engine release
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/oie
+          key: oie-release-${{ env.OIE_VERSION }}
+
+      - name: Unpack the engine libraries
+        run: echo "OIE_HOME=$(bash .github/scripts/oie-home.sh "${OIE_VERSION}" "${RUNNER_TEMP}/oie-home")" >> "${GITHUB_ENV}"
+
+      - name: Install the OIE engine jars
+        run: |
+          if [ -f ~/.m2/repository/com/mirth/connect/client-core/${OIE_VERSION}/client-core-${OIE_VERSION}.jar ]; then
+            echo "Engine jars ${OIE_VERSION} restored from the cache"
+          else
+            MVN_OPTS="-Doie.home=${OIE_HOME}" bash .github/scripts/install-oie-jars.sh "${OIE_VERSION}"
+          fi
+
+      - name: Check versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash .github/scripts/check-versions.sh "${TAG}"
+
       - name: Prepare the signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           STOREPASS: ${{ secrets.SIGNING_STOREPASS }}
-          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STOREPASS}" ]; then
-            echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/codesign.p12"
-            echo "SIGN_ARGS=-Dsign.keystore=${RUNNER_TEMP}/codesign.p12" >> "${GITHUB_ENV}"
-            echo "Jars will be signed"
-          elif [ "${IS_TAG}" = "true" ]; then
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${STOREPASS}" ]; then
             echo "::error::A release must be signed, but the signing secrets are not set"
             exit 1
-          else
-            echo "No signing key: the jars stay unsigned"
           fi
+          echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/codesign.p12"
 
-      - name: Build and test
+      # The tests ran in the build job for this same commit. The password reaches Maven through the
+      # environment (pom.xml reads sign.storepass from SIGN_STOREPASS), not the command line.
+      - name: Build and sign
         env:
           SIGN_STOREPASS: ${{ secrets.SIGNING_STOREPASS }}
-        run: mvn -B package -Doie.version=${{ matrix.oie }} -Doie.home="${OIE_HOME}" ${SIGN_ARGS} ${SIGN_ARGS:+-Dsign.storepass="${SIGN_STOREPASS}"}
+        run: mvn -B package -DskipTests -Doie.version="${OIE_VERSION}" -Doie.home="${OIE_HOME}" -Dsign.keystore="${RUNNER_TEMP}/codesign.p12"
 
       - name: Remove the signing key
         if: always()
         run: rm -f "${RUNNER_TEMP}/codesign.p12"
 
-      - name: Keep the zip
-        if: matrix.release
+      - name: Keep the signed zip
         uses: actions/upload-artifact@v7
         with:
           name: claude-assistant
@@ -111,7 +164,7 @@ jobs:
   release:
     outputs:
       created: ${{ steps.release.outputs.created }}
-    needs: build
+    needs: sign
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

@@ -21,10 +21,12 @@
     <anthropic.version>3.8.0</anthropic.version>
     <!--
       Code signing of the shared, server and client jars (launchers that check signatures refuse
-      unsigned extension jars). Off unless a keystore is given: -Dsign.keystore=... -Dsign.storepass=...
-      (or in ~/.m2/settings.xml). The signing profile below switches it on.
+      unsigned extension jars). Off unless a keystore is given: -Dsign.keystore=..., or in ~/.m2/settings.xml.
+      The signing profile below switches it on. The password comes from the SIGN_STOREPASS environment
+      variable (the release workflow), settings.xml or -Dsign.storepass=...
     -->
     <sign.skip>true</sign.skip>
+    <sign.storepass>${env.SIGN_STOREPASS}</sign.storepass>
     <sign.alias>x-connections</sign.alias>
     <sign.storetype>PKCS12</sign.storetype>
     <sign.tsa>http://timestamp.digicert.com</sign.tsa>
