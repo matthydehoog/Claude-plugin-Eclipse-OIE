@@ -589,8 +589,9 @@ public class AssistantService {
 
     /** Runs (or rejects) the pending action on the servlet thread, as the approving user. */
     public String decide(ChatJob job, String actionId, boolean approved, ServerEventContext context, String address) {
-        ChatJob.PendingAction pending = job.pending();
-        if (pending == null || pending.review || !pending.id.equals(actionId)) {
+        // Claimed before anything runs, so two confirms for one approval cannot both run the action.
+        ChatJob.PendingAction pending = job.claim(actionId, false);
+        if (pending == null) {
             throw new IllegalStateException("This action is no longer waiting for a decision.");
         }
         String result;
@@ -625,8 +626,8 @@ public class AssistantService {
      * masker again, so the user cannot accidentally put patient data back in.
      */
     public void decideReview(ChatJob job, String reviewId, boolean approved, String text) {
-        ChatJob.PendingAction pending = job.pending();
-        if (pending == null || !pending.review || !pending.id.equals(reviewId)) {
+        ChatJob.PendingAction pending = job.claim(reviewId, true);
+        if (pending == null) {
             throw new IllegalStateException("This data is no longer waiting for review.");
         }
         String result = null;
@@ -698,6 +699,10 @@ public class AssistantService {
         try {
             return pending.decision.get(ACTION_TIMEOUT_MINUTES, TimeUnit.MINUTES);
         } catch (TimeoutException e) {
+            if (job.claim(pending.id, false) == null) {
+                // The user approved just now and the action is running: wait for its result.
+                return pending.decision.get();
+            }
             job.resumed();
             job.emit("info", "No decision within " + ACTION_TIMEOUT_MINUTES + " minutes; the action was not run.");
             return "The user did not decide in time; the action was not run.";
@@ -728,6 +733,17 @@ public class AssistantService {
         try {
             return pending.decision.get(ACTION_TIMEOUT_MINUTES, TimeUnit.MINUTES);
         } catch (TimeoutException e) {
+            if (job.claim(pending.id, true) == null) {
+                // The user sent it just now: use what they decided.
+                try {
+                    return pending.decision.get();
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                } catch (ExecutionException ee) {
+                    return null;
+                }
+            }
             job.resumed();
             job.emit("info", "No review within " + ACTION_TIMEOUT_MINUTES + " minutes; nothing was sent: " + title);
             return null;

@@ -33,6 +33,8 @@ const DOCUMENT_SUGGESTION ="Write documentation for this channel as Markdown: pu
 /** Contexts that name one channel, so it can be documented. */
 const CHANNEL_CONTEXT = /^(Channel open in the editor|Selected channel)/;
 const POLL_MS = 800;
+/** How long polling keeps retrying through a network interruption before the job is given up. */
+const POLL_GIVE_UP_MS = 60000;
 const ANTHROPIC_BILLING_URL = "https://platform.claude.com/settings/billing";
 const OPENAI_BILLING_URL = "https://platform.openai.com/settings/organization/billing/overview";
 /** Mistral's OpenAI-compatible API: the Mistral choice saves the OpenAI-compatible provider with this base URL. Same as ClaudeSettingsPanel. */
@@ -341,6 +343,8 @@ const chat = {
     maskingChoiceKept: false,
     keptMask: true,
     shownActionId: null,
+    /** When polling started failing (ms); null while it works. */
+    pollFailingSince: null,
     timer: null,
     polling: false,
     listeners: new Set(),
@@ -448,10 +452,30 @@ const chat = {
         const id = this.jobId;
         try {
             const job = await call("GET", "/jobs/" + encodeURIComponent(id), null, { after: this.lastSeq });
-            if (id === this.jobId) this.handle(job);
+            if (id !== this.jobId) return;
+            if (this.pollFailingSince) {
+                this.pollFailingSince = null;
+                this.add("info", "Connection restored.");
+            }
+            this.handle(job);
         } catch (err) {
-            this.finishJob();
-            this.add("error", "Lost connection to the server: " + errorText(err));
+            if (id !== this.jobId) return;
+            // A short network interruption must not abandon the job: the server keeps it (and any
+            // waiting approval) for minutes. Retry, and give up only when the job is gone or the
+            // connection stays down.
+            const text = errorText(err);
+            const now = Date.now();
+            if (!this.pollFailingSince) {
+                this.pollFailingSince = now;
+                if (!/not found or expired/i.test(text)) {
+                    this.add("error", "Connection to the server interrupted: " + text + ". Retrying…");
+                }
+            }
+            if (/not found or expired/i.test(text) || now - this.pollFailingSince > POLL_GIVE_UP_MS) {
+                this.pollFailingSince = null;
+                this.finishJob();
+                this.add("error", "Lost connection to the server: " + text);
+            }
         } finally {
             this.polling = false;
         }
@@ -487,6 +511,7 @@ const chat = {
         clearInterval(this.timer);
         this.timer = null;
         this.jobId = null;
+        this.pollFailingSince = null;
         this.partial = "";
         this.busy = false;
         this.status = "";
@@ -602,6 +627,17 @@ const chat = {
         this.notify();
     },
 
+    /**
+     * After a confirm or review request failed, the server still waits for this decision: forget that
+     * the dialog was shown, so the next poll opens it again instead of leaving the job stuck.
+     */
+    showAgain(jobId, id) {
+        if (this.jobId === jobId && this.shownActionId === id) {
+            this.shownActionId = null;
+            this.setStatus("Waiting for your decision…");
+        }
+    },
+
     askApproval(pending) {
         const jobId = this.jobId;
         const { h, modal } = P.ui;
@@ -614,7 +650,8 @@ const chat = {
                 await call("POST", "/jobs/" + encodeURIComponent(jobId) + "/confirm", { actionId: pending.id, approved });
                 this.setStatus("AI Assistant continues…");
             } catch (err) {
-                this.add("error", "Approval failed: " + errorText(err));
+                this.add("error", "Approval failed: " + errorText(err) + ". If the action is still waiting, it is shown again.");
+                this.showAgain(jobId, pending.id);
             }
             return true;
         };
@@ -650,7 +687,8 @@ const chat = {
             try {
                 await call("POST", "/jobs/" + encodeURIComponent(jobId) + "/review", approved ? { reviewId: review.id, approved, text: text.value } : { reviewId: review.id, approved });
             } catch (err) {
-                this.add("error", "Review failed: " + errorText(err));
+                this.add("error", "Review failed: " + errorText(err) + ". If the data is still waiting, it is shown again.");
+                this.showAgain(jobId, review.id);
             }
             return true;
         };

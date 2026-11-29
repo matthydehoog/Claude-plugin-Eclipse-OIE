@@ -81,6 +81,10 @@ class ChatDialog extends JDialog {
     private final JButton saveAnswerButton = new JButton("Save answer…");
     private final JButton conversationsButton = new JButton("Conversations…");
     private final Timer pollTimer = new Timer(POLL_MS, e -> poll());
+    /** How long polling keeps retrying through a network interruption before the job is given up. */
+    private static final long POLL_GIVE_UP_MS = 60_000;
+    /** When polling started failing; 0 while it works. */
+    private long pollFailingSince;
 
     /** HTML fragments of the transcript, in order. */
     private final List<String> entries = new ArrayList<>();
@@ -489,6 +493,7 @@ class ChatDialog extends JDialog {
             jobId = result.path("jobId").asText();
             lastSeq = 0;
             shownActionId = null;
+            pollFailingSince = 0;
             statusLabel.setText("AI Assistant is thinking…");
             pollTimer.start();
         }, error -> {
@@ -524,14 +529,35 @@ class ChatDialog extends JDialog {
             if (!id.equals(jobId)) {
                 return;
             }
+            if (pollFailingSince != 0) {
+                pollFailingSince = 0;
+                add("<div class=\"info\">Connection restored.</div>");
+            }
             handle(job);
         }, error -> {
             polling = false;
-            pollTimer.stop();
-            jobId = null;
-            setBusy(false);
-            partial = "";
-            add("<div class=\"error\">Lost connection to the server: " + Markdown.escape(error) + "</div>");
+            if (!id.equals(jobId)) {
+                return;
+            }
+            // A short network interruption must not abandon the job: the server keeps it (and any
+            // waiting approval) for minutes. Retry, and give up only when the job is gone or the
+            // connection stays down.
+            boolean gone = error != null && error.toLowerCase().contains("not found or expired");
+            long now = System.currentTimeMillis();
+            if (pollFailingSince == 0) {
+                pollFailingSince = now;
+                if (!gone) {
+                    add("<div class=\"error\">Connection to the server interrupted: " + Markdown.escape(error) + ". Retrying…</div>");
+                }
+            }
+            if (gone || now - pollFailingSince > POLL_GIVE_UP_MS) {
+                pollFailingSince = 0;
+                pollTimer.stop();
+                jobId = null;
+                setBusy(false);
+                partial = "";
+                add("<div class=\"error\">Lost connection to the server: " + Markdown.escape(error) + "</div>");
+            }
         });
     }
 
@@ -603,7 +629,10 @@ class ChatDialog extends JDialog {
         int choice = JOptionPane.showOptionDialog(this, panel, "Approve: " + pending.path("title").asText(), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
         boolean approved = choice == 0;
         statusLabel.setText(approved ? "Running action…" : "AI Assistant continues…");
-        background(() -> ClaudeApi.confirm(id, actionId, approved), r -> statusLabel.setText("AI Assistant continues…"), error -> add("<div class=\"error\">Approval failed: " + Markdown.escape(error) + "</div>"));
+        background(() -> ClaudeApi.confirm(id, actionId, approved), r -> statusLabel.setText("AI Assistant continues…"), error -> {
+            add("<div class=\"error\">Approval failed: " + Markdown.escape(error) + ". If the action is still waiting, it is shown again.</div>");
+            showAgain(id, actionId);
+        });
     }
 
     /**
@@ -691,7 +720,21 @@ class ChatDialog extends JDialog {
         background(() -> {
             ClaudeApi.review(id, reviewId, approved, edited);
             return null;
-        }, r -> {}, error -> add("<div class=\"error\">Review failed: " + Markdown.escape(error) + "</div>"));
+        }, r -> {}, error -> {
+            add("<div class=\"error\">Review failed: " + Markdown.escape(error) + ". If the data is still waiting, it is shown again.</div>");
+            showAgain(id, reviewId);
+        });
+    }
+
+    /**
+     * After a confirm or review request failed, the server still waits for this decision: forget that
+     * the dialog was shown, so the next poll opens it again instead of leaving the job stuck.
+     */
+    private void showAgain(String id, String decisionId) {
+        if (id.equals(jobId) && decisionId.equals(shownActionId)) {
+            shownActionId = null;
+            statusLabel.setText("Waiting for your decision…");
+        }
     }
 
     private void setBusy(boolean busy) {
