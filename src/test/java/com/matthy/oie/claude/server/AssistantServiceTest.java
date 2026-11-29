@@ -121,7 +121,10 @@ public class AssistantServiceTest {
     }
 
     private AssistantService service(String review, String dataType, String[]... calls) {
-        Settings settings = new Settings("sk-test", "", null, null, 0, "", null, review, 0, null, null, dataType);
+        return service(new Settings("sk-test", "", null, null, 0, "", null, review, 0, null, null, dataType), calls);
+    }
+
+    private AssistantService service(Settings settings, String[]... calls) {
         AssistantService service = new AssistantService(settings, (s, prompt, tools, caller) -> new ModelLoop() {
             @Override
             public void run(ChatJob job, String userText) {
@@ -613,5 +616,84 @@ public class AssistantServiceTest {
         } catch (Exception e) {
             fail(e.toString());
         }
+    }
+
+    // ------------------------------------------------------------------ job limits
+
+    @Test
+    public void aUserCannotRunMoreQuestionsThanTheLimit() throws Exception {
+        channel();
+        AssistantService service = service(Settings.REVIEW_OFF, DEPLOY);
+        service.maxJobsPerUser = 2;
+        List<ChatJob> waiting = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            ChatJob job = service.startChat(USER, ADDRESS, null, "Deploy it", null);
+            await(() -> job.pending() != null, "the approval");
+            waiting.add(job);
+        }
+        try {
+            service.startChat(USER, ADDRESS, null, "And this?", null);
+            fail("A third question must be refused");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("2 questions running"));
+        }
+        // Another user is not affected.
+        assertNotNull(service.startChat(USER + 1, ADDRESS, null, "Mine?", null));
+
+        // Once one is stopped, there is room again.
+        waiting.get(0).cancel();
+        await(() -> finished(waiting.get(0)), "the cancelled job");
+        assertNotNull(service.startChat(USER, ADDRESS, null, "And now?", null));
+        waiting.forEach(ChatJob::cancel);
+    }
+
+    @Test
+    public void theServerRefusesQuestionsAboveTheLimitInTheSettings() throws Exception {
+        channel();
+        // Settings > AI Assistant > Max. running questions = 2
+        AssistantService service = service(new Settings("sk-test", "", null, null, 0, "", null, Settings.REVIEW_OFF, 0, null, null, null, 2), DEPLOY);
+        ChatJob first = service.startChat(USER, ADDRESS, null, "Deploy it", null);
+        ChatJob second = service.startChat(USER + 1, ADDRESS, null, "Deploy it", null);
+        await(() -> first.pending() != null && second.pending() != null, "the approvals");
+        try {
+            service.startChat(USER + 2, ADDRESS, null, "Hello", null);
+            fail("The server limit must refuse the question");
+        } catch (IllegalStateException e) {
+            assertEquals("The AI Assistant is busy: 2 questions are running on this server. Try again in a moment.", e.getMessage());
+        }
+        first.cancel();
+        second.cancel();
+    }
+
+    @Test
+    public void finishedQuestionsDoNotCountForTheLimit() throws Exception {
+        AssistantService service = service(Settings.REVIEW_OFF);
+        service.maxJobsPerUser = 1;
+        for (int i = 0; i < 3; i++) {
+            ChatJob job = service.startChat(USER, ADDRESS, null, "Hello", null);
+            await(() -> finished(job), "the chat");
+        }
+    }
+
+    @Test
+    public void oneRunningQuestionIsSingular() throws Exception {
+        channel();
+        AssistantService service = service(new Settings("sk-test", "", null, null, 0, "", null, Settings.REVIEW_OFF, 0, null, null, null, 1), DEPLOY);
+        service.maxJobsPerUser = 1;
+        ChatJob job = service.startChat(USER, ADDRESS, null, "Deploy it", null);
+        await(() -> job.pending() != null, "the approval");
+        try {
+            service.startChat(USER, ADDRESS, null, "Hello", null);
+            fail("The user limit must refuse the question");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("You already have 1 question running,"));
+        }
+        try {
+            service.startChat(USER + 1, ADDRESS, null, "Hello", null);
+            fail("The server limit must refuse the question");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("The AI Assistant is busy: 1 question is running"));
+        }
+        job.cancel();
     }
 }

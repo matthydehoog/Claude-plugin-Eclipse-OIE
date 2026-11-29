@@ -989,7 +989,7 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
 
     const show = React.useCallback((s) => {
         setStatus(s);
-        setForm({ apiKey: "", provider: providerChoice(s.provider, s.baseUrl), baseUrl: s.baseUrl || "", adminApiKey: "", clearAdminApiKey: false, model: s.model || "", effort: s.effort || "high", maxToolCalls: s.maxToolCalls || 25, maskPatterns: s.maskPatterns || "", responseLanguage: s.responseLanguage || "Automatic", reviewBeforeSending: s.reviewBeforeSending || "data", keepConversationsDays: s.keepConversationsDays || 0, dataType: s.dataType || "production" });
+        setForm({ apiKey: "", provider: providerChoice(s.provider, s.baseUrl), baseUrl: s.baseUrl || "", adminApiKey: "", clearAdminApiKey: false, model: s.model || "", effort: s.effort || "high", maxToolCalls: s.maxToolCalls || 25, maxRunningQuestions: s.maxRunningQuestions || 20, maskPatterns: s.maskPatterns || "", responseLanguage: s.responseLanguage || "Automatic", reviewBeforeSending: s.reviewBeforeSending || "data", keepConversationsDays: s.keepConversationsDays || 0, dataType: s.dataType || "production" });
         clean();
         setTest({ state: "idle" });
         loadModels(false);
@@ -1012,7 +1012,7 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
         if (!f) return false;
         const mistral = f.provider === "mistral";
         try {
-            show(await call("PUT", "/settings", { ...f, provider: mistral ? "openai-compatible" : f.provider, baseUrl: mistral ? MISTRAL_BASE_URL : f.baseUrl, maxToolCalls: Number(f.maxToolCalls) || 25, keepConversationsDays: Math.max(0, Math.min(365, Number(f.keepConversationsDays) || 0)) }));
+            show(await call("PUT", "/settings", { ...f, provider: mistral ? "openai-compatible" : f.provider, baseUrl: mistral ? MISTRAL_BASE_URL : f.baseUrl, maxToolCalls: Number(f.maxToolCalls) || 25, maxRunningQuestions: Math.max(1, Math.min(200, Number(f.maxRunningQuestions) || 20)), keepConversationsDays: Math.max(0, Math.min(365, Number(f.keepConversationsDays) || 0)) }));
             setError(null);
             P.ui.toast("AI Assistant settings saved.", "success");
             return true;
@@ -1156,6 +1156,8 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
         row("Effort:", e("select", { value: form.effort, onChange: set("effort") }, EFFORTS.map((x) => e("option", { key: x, value: x }, x)))),
         row("Response language:", e("select", { value: form.responseLanguage, onChange: set("responseLanguage") }, LANGUAGES.map(([value, label]) => e("option", { key: value, value }, label)))),
         row("Max. tool calls per question:", e("input", { type: "number", min: 1, max: 100, value: form.maxToolCalls, onChange: set("maxToolCalls"), style: { width: 80 } })),
+        row("Max. running questions:", e("input", { type: "number", min: 1, max: 200, value: form.maxRunningQuestions, onChange: set("maxRunningQuestions"), style: { width: 80 } }),
+            "Questions that may run at the same time on this server, for all users together. A question that waits for an approval or review counts as running. Each user can run at most 3."),
         row("Review before sending:", e("select", { value: form.reviewBeforeSending, onChange: set("reviewBeforeSending") }, REVIEWS.map(([value, label]) => e("option", { key: value, value }, label))),
             "Shows exactly what will be sent to the AI model, after masking, so each user can edit it or withhold it first."),
         row("Keep conversations (days):", e("input", { type: "number", min: 0, max: 365, value: form.keepConversationsDays, onChange: set("keepConversationsDays"), style: { width: 80 } }),
