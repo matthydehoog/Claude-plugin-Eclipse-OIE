@@ -146,7 +146,7 @@ public class SdkModelLoop implements ModelLoop {
     }
 
     /** Jackson and Kotlin reflection look classes up through the context class loader. */
-    private static <T> T withEngineLoader(java.util.concurrent.Callable<T> work) throws Exception {
+    static <T> T withEngineLoader(java.util.concurrent.Callable<T> work) throws Exception {
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         thread.setContextClassLoader(SdkModelLoop.class.getClassLoader());
