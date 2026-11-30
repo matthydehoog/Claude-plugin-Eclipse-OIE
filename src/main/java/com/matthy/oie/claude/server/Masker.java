@@ -99,8 +99,44 @@ public class Masker {
     private static final Pattern ESCAPED_TEXT = Pattern.compile(">([^<]*&(?:#x[0-9a-fA-F]+|#\\d+|lt|gt|amp|quot|apos);[^<]*)<");
     private static final Pattern ENTITY = Pattern.compile("&(?:#x([0-9a-fA-F]+)|#(\\d+)|(lt|gt|amp|quot|apos));");
 
-    /** Credentials in serialized configuration, e.g. a database reader's or SFTP connector's password. */
-    private static final Pattern CREDENTIAL_XML = Pattern.compile("(?i)(<([\\w.]*(?:password|passphrase|secret|token|apikey)[\\w.]*)>)[^<]+(</\\2>)");
+    /**
+     * Credentials in serialized configuration, e.g. a database reader's or SFTP connector's password.
+     * true and false stay visible: settings such as passwordEnabled hold no secret.
+     */
+    private static final Pattern CREDENTIAL_XML = Pattern.compile("(?i)(<([\\w.]*(?:password|passphrase|secret|token|apikey)[\\w.]*)>)(?!(?:true|false)<)[^<]+(</\\2>)");
+    /**
+     * "password=..." in a JDBC URL or connection string, e.g. in a Database Writer's sent content or a
+     * JDBC error once OIE has filled in a Configuration Map value. ${placeholders} stay visible.
+     */
+    private static final Pattern CREDENTIAL_PARAM = Pattern.compile("(?i)\\b((?:password|passwd|pwd)=)(?!\\$\\{|=)[^;&\\s'\"<]+");
+    /** "scheme://user:password@host"; ${placeholders} stay visible. */
+    private static final Pattern CREDENTIAL_URL = Pattern.compile("(://[^/:@\\s'\"<]+:)(?!\\$\\{)[^@/\\s'\"<]+@");
+
+    /** Names that hold a secret: a variable, object key, map key, header or setter named like this. */
+    private static final String SECRET_NAME = "(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|credential|authorization|subscription[_-]?key)";
+    /**
+     * The inside of a quoted string literal, up to the same closing quote (group 2 is the quote). A
+     * literal holding a ${placeholder} stays visible: the value is filled in from elsewhere.
+     */
+    private static final String LITERAL = "(?!(?:(?!\\2)[^\\r\\n])*\\$\\{)(?:(?!\\2)[^\\r\\n\\\\]|\\\\.)+\\2";
+    /**
+     * "Basic dXNlcjpw..." and "Bearer eyJ..." in a header value, script, log line or error. The token
+     * must hold a digit, +, / or = or a capital after its first letter, so "Basic metabolic panel"
+     * stays readable.
+     */
+    private static final Pattern AUTH_VALUE = Pattern.compile("\\b((?i:Basic|Bearer)\\s+)(?=[A-Za-z0-9+/=._~-][A-Za-z0-9+/=._~-]*?[A-Z0-9+/=])[A-Za-z0-9+/=._~-]{8,}");
+    /** An API key or token header as a line of text, e.g. "X-API-Key: abc" in sent content or a log. */
+    private static final Pattern HEADER_LINE = Pattern.compile("(?im)^(\\s*(?:proxy-)?(?:authorization|x-api-key|api-key|x-auth-token|x-access-token|ocp-apim-subscription-key)\\s*:\\s*+)(?!['\"]|\\(hidden\\)|[^\\r\\n]*(?:\\$\\{|\\*\\*\\*))[^\\r\\n]+");
+    /** A header or parameter in serialized connector settings: the entry's name, then its (first) value. */
+    private static final Pattern XML_ENTRY = Pattern.compile("(?i)(<entry>\\s*<string>[^<]*" + SECRET_NAME + "[^<]*</string>\\s*(?:<list>\\s*)?<string>)(?![^<]*\\$\\{|[^<]*\\*\\*\\*<)[^<]+(</string>)");
+    /** password = 'literal', apiKey: "literal", "token": "literal", if (pwd == 'literal') */
+    private static final Pattern SCRIPT_ASSIGNMENT = Pattern.compile("(?i)(\\b[\\w$]*" + SECRET_NAME + "[\\w$]*['\"]?\\s*(?::|={1,3}|!={1,2})\\s*)(['\"])" + LITERAL);
+    /** A name, then a literal value: setRequestProperty('Authorization', 'Basic ...'), map.put('password', '...') */
+    private static final Pattern NAMED_ARGUMENT = Pattern.compile("(?i)(['\"][\\w.-]*" + SECRET_NAME + "[\\w.-]*['\"]\\s*,\\s*)(['\"])" + LITERAL);
+    /** setPassword('literal'), setApiKey("literal") */
+    private static final Pattern SETTER = Pattern.compile("(?i)(\\bset[\\w$]*" + SECRET_NAME + "[\\w$]*\\s*\\(\\s*)(['\"])" + LITERAL);
+    /** DatabaseConnectionFactory.createDatabaseConnection(driver, url, user, 'password') */
+    private static final Pattern DB_CONNECTION = Pattern.compile("(createDatabaseConnection\\w*\\s*\\((?:(?:[^,()]|\\([^()]*\\))*,){3}\\s*)(['\"])" + LITERAL);
 
     /**
      * The maps of a serialized message (channel, connector, source and response map) and its custom
@@ -134,13 +170,41 @@ public class Masker {
         }
     }
 
+    /**
+     * Only credentials (issue #3): password, passphrase, secret, token and API key elements in serialized
+     * configuration; password= in connection strings; user:password@ in URLs; Basic and Bearer values,
+     * API key headers and secret-named header or parameter entries; and in scripts the string literals
+     * assigned to, passed with or set on a secret-named variable, key or setter, and the password
+     * argument of createDatabaseConnection. ${placeholders} stay visible. Also used on its own when
+     * masking is off for a question: patient data may then go to the AI model, but credentials never do.
+     */
+    public static String maskCredentials(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        // Scripts in channel XML have their quotes escaped (&quot;, &apos;): unescape, mask, escape again.
+        String out = replace(ESCAPED_TEXT, text, m -> ">" + escapeXml(maskCredentials(unescapeXml(m.group(1)))) + "<");
+        String mask = Matcher.quoteReplacement(MASK);
+        out = CREDENTIAL_XML.matcher(out).replaceAll("$1" + mask + "$3");
+        // Before the entry and header-line rules, so "Basic ***" keeps showing the kind of credential.
+        out = AUTH_VALUE.matcher(out).replaceAll("$1" + mask);
+        out = XML_ENTRY.matcher(out).replaceAll("$1" + mask + "$2");
+        out = CREDENTIAL_PARAM.matcher(out).replaceAll("$1" + mask);
+        out = CREDENTIAL_URL.matcher(out).replaceAll("$1" + mask + "@");
+        out = SCRIPT_ASSIGNMENT.matcher(out).replaceAll("$1$2" + mask + "$2");
+        out = NAMED_ARGUMENT.matcher(out).replaceAll("$1$2" + mask + "$2");
+        out = SETTER.matcher(out).replaceAll("$1$2" + mask + "$2");
+        out = DB_CONNECTION.matcher(out).replaceAll("$1$2" + mask + "$2");
+        return HEADER_LINE.matcher(out).replaceAll("$1" + mask);
+    }
+
     public String mask(String text) {
         if (text == null || text.isEmpty()) {
             return text;
         }
         String out = replace(ESCAPED_TEXT, text, m -> ">" + escapeXml(mask(unescapeXml(m.group(1)))) + "<");
         out = maskMaps(out);
-        out = CREDENTIAL_XML.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(MASK) + "$3");
+        out = maskCredentials(out);
         out = EdifactMasker.mask(out);
         out = maskHl7Er7(out);
         out = HL7_NTE_ER7.matcher(out).replaceAll("$1NTE$2" + Matcher.quoteReplacement(MASK));

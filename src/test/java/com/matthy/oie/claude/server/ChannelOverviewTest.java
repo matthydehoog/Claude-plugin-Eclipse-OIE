@@ -158,7 +158,7 @@ public class ChannelOverviewTest {
         channel.setPostprocessingScript("logger.info('done');\nreturn;");
         channel.setSourceConnector(connector(0, "Source", "TCP Listener", properties(null), step("patient id", "channelMap.put('pid', msg['PID']['PID.3']['PID.3.1'].toString());", true)));
         channel.addDestination(connector(1, "To archive", "HTTP Sender",
-                properties("URL: https://archive.example/api\nUSERNAME: oie\n\n[HEADERS]\nAuthorization: Bearer abc.def\n"), step("old step", "logger.info('x');", false)));
+                properties("URL: https://archive.example/api\nUSERNAME: oie\n\n[HEADERS]\nAuthorization: Bearer abc.def\nX-API-Key: ${api.key}\n"), step("old step", "logger.info('x');", false)));
         channel.addDestination(connector(2, "To lab", "Channel Writer", properties("CHANNEL ID: 3333-4444\n")));
         return channel;
     }
@@ -187,6 +187,8 @@ public class ChannelOverviewTest {
     public void secretsInSettingsAreHidden() {
         String text = describe(null);
         assertTrue(text, text.contains("Authorization: (hidden)"));
+        // A placeholder shows where the value comes from, not the value (issue #3).
+        assertTrue(text, text.contains("X-API-Key: ${api.key}"));
         assertTrue(text, text.contains("USERNAME: oie"));
         assertFalse(text, text.contains("abc.def"));
         // The source has no formatted settings: its XML, credentials emptied and plugin properties left out.
@@ -210,6 +212,19 @@ public class ChannelOverviewTest {
                 ChannelOverview.hideSecrets("jdbc:sqlserver://db1;user=sa;password=Geheim1;db=x"));
         assertEquals("sftp://oie:(hidden)@files.example/out", ChannelOverview.hideSecrets("sftp://oie:Geheim1@files.example/out"));
         assertEquals("var x = a ? b : c; // token: kept in scripts", ChannelOverview.hideSecrets("var x = a ? b : c; // token: kept in scripts"));
+    }
+
+    /** Issue #3: code that reads a password elsewhere, and placeholders, are not secrets. */
+    @Test
+    public void configurationMapCodeAndPlaceholdersStayReadable() {
+        for (String text : new String[] {
+                "var password = configurationMap.get('test_api_password');",
+                "var password = $cfg('test_api_password');",
+                "if (password == null) {",
+                "jdbc:sqlserver://db1;user=sa;password=${db.password}",
+                "sftp://oie:${sftp.password}@files.example/out"}) {
+            assertEquals(text, ChannelOverview.hideSecrets(text));
+        }
     }
 
     @Test

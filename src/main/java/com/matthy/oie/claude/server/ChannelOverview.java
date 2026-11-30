@@ -36,12 +36,19 @@ final class ChannelOverview {
     static final String HIDDEN = "(hidden)";
 
     private static final String SECRET_WORDS = "password|passwd|passphrase|secret|token|api[-_ ]?key|authorization|cookie|credential";
-    /** "Authorization: Bearer ..." or "PASSWORD: ..." in OIE's formatted connector settings (not in scripts, where a colon means something else). */
-    private static final Pattern SECRET_LINE = Pattern.compile("(?im)^([ \\t]*[^:\\r\\n]*(?:" + SECRET_WORDS + ")[^:\\r\\n]*:[ \\t]*)\\S.*$");
-    /** "password=..." in a JDBC URL or connection string. */
-    private static final Pattern SECRET_PARAM = Pattern.compile("(?i)\\b((?:password|passwd|pwd)\\s*=\\s*)[^;&\\s'\"]+");
-    /** "scheme://user:password@host". */
-    private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/:@\\s'\"]+:)[^@/\\s'\"]+@");
+    /**
+     * "Authorization: Bearer ..." or "PASSWORD: ..." in OIE's formatted connector settings (not in scripts,
+     * where a colon means something else). A value with a ${placeholder} stays visible: it shows which
+     * Configuration Map key or variable fills it in, not the secret itself (issue #3).
+     */
+    private static final Pattern SECRET_LINE = Pattern.compile("(?im)^([ \\t]*[^:\\r\\n]*(?:" + SECRET_WORDS + ")[^:\\r\\n]*:[ \\t]*)(?![^\\r\\n]*\\$\\{)\\S.*$");
+    /**
+     * "password=..." in a JDBC URL or connection string. No spaces around "=", so script code such as
+     * {@code var password = configurationMap.get('db')} stays readable; ${placeholders} stay too.
+     */
+    private static final Pattern SECRET_PARAM = Pattern.compile("(?i)\\b((?:password|passwd|pwd)=)(?!\\$\\{|=)[^;&\\s'\"]+");
+    /** "scheme://user:password@host"; ${placeholders} stay visible. */
+    private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/:@\\s'\"]+:)(?!\\$\\{)[^@/\\s'\"]+@");
 
     /** Comments and whitespace, to recognise the scripts OIE puts in a new channel. */
     private static final Pattern COMMENTS = Pattern.compile("(?s)/\\*.*?\\*/|//[^\\r\\n]*|\\s+");

@@ -247,7 +247,9 @@ public class OieTools {
 
     /**
      * Runs a read tool, masked or (only for a question on a test-data server with masking turned off)
-     * unmasked. Credentials are hidden by the tools themselves either way. The result is clipped.
+     * unmasked. Credentials are hidden either way: some tools leave them out themselves, and unmasked
+     * results still go through {@link Masker#maskCredentials} (oie_get_channel returns the full channel
+     * XML, connector passwords included). The result is clipped.
      */
     public String run(String name, JsonNode input, boolean masked) throws Exception {
         ReadTool tool = readTools.get(name);
@@ -255,7 +257,7 @@ public class OieTools {
             throw new IllegalArgumentException("Unknown tool: " + name);
         }
         String result = tool.run(input);
-        return clip(masked ? masker.mask(result) : result);
+        return clip(masked ? masker.mask(result) : Masker.maskCredentials(result));
     }
 
     public PreparedAction prepare(String name, JsonNode input) throws Exception {
