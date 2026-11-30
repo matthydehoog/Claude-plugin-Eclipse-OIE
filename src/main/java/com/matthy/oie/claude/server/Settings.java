@@ -180,14 +180,31 @@ public class Settings {
     }
 
     /**
-     * Applies a settings update from the client. An absent or empty key keeps the current one;
-     * clearAdminApiKey removes the Admin API key.
+     * Applies a settings update from the client. An absent or empty key keeps the current one, unless
+     * the key would then go to another place: when the provider or (for an OpenAI-compatible provider)
+     * the base URL changes, the stored key is removed and must be entered again. clearApiKey and
+     * clearAdminApiKey remove a key.
      */
     Settings merge(JsonNode update) {
         String newKey = update.path(KEY_API_KEY).asText("");
         String newAdminKey = update.path(KEY_ADMIN_API_KEY).asText("");
         String admin = update.path("clearAdminApiKey").asBoolean(false) ? "" : newAdminKey.isBlank() ? adminApiKey : newAdminKey;
-        return new Settings(newKey.isBlank() ? apiKey : newKey, admin, update.path(KEY_MODEL).asText(model), update.path(KEY_EFFORT).asText(effort), update.path(KEY_MAX_TOOL_CALLS).asInt(maxToolCalls), update.path(KEY_MASK_PATTERNS).asText(maskPatterns), update.path(KEY_RESPONSE_LANGUAGE).asText(responseLanguage), update.path(KEY_REVIEW).asText(reviewBeforeSending), update.path(KEY_KEEP_DAYS).asInt(keepConversationsDays), update.path(KEY_PROVIDER).asText(provider), update.path(KEY_BASE_URL).asText(baseUrl), update.path(KEY_DATA_TYPE).asText(dataType), update.path(KEY_MAX_RUNNING).asInt(maxRunningQuestions));
+        String newProvider = update.path(KEY_PROVIDER).asText(provider);
+        String newBaseUrl = update.path(KEY_BASE_URL).asText(baseUrl);
+        String key = newKey;
+        if (key.isBlank() && !update.path("clearApiKey").asBoolean(false) && endpoint(newProvider, newBaseUrl).equals(endpoint(provider, baseUrl))) {
+            key = apiKey;
+        }
+        return new Settings(key, admin, update.path(KEY_MODEL).asText(model), update.path(KEY_EFFORT).asText(effort), update.path(KEY_MAX_TOOL_CALLS).asInt(maxToolCalls), update.path(KEY_MASK_PATTERNS).asText(maskPatterns), update.path(KEY_RESPONSE_LANGUAGE).asText(responseLanguage), update.path(KEY_REVIEW).asText(reviewBeforeSending), update.path(KEY_KEEP_DAYS).asInt(keepConversationsDays), newProvider, newBaseUrl, update.path(KEY_DATA_TYPE).asText(dataType), update.path(KEY_MAX_RUNNING).asInt(maxRunningQuestions));
+    }
+
+    /**
+     * Where the API key is sent: Anthropic (its address does not come from the settings), or an
+     * OpenAI-compatible provider at its base URL. Normalized as the constructor does.
+     */
+    static String endpoint(String provider, String baseUrl) {
+        boolean openAi = PROVIDER_OPENAI.equalsIgnoreCase(provider == null ? "" : provider.trim());
+        return openAi ? PROVIDER_OPENAI + ' ' + (baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "")) : PROVIDER_ANTHROPIC;
     }
 
     void writeTo(ObjectNode node) {
@@ -210,8 +227,18 @@ public class Settings {
         node.put("maskingChoiceKept", maskingChoiceKept());
     }
 
-    private static String hint(String key) {
-        return key.length() > 8 ? key.substring(0, 7) + "…" + key.substring(key.length() - 4) : "";
+    /** Shortest key that gets a hint (its first 7 and last 4 characters); shorter keys would show too much of themselves. */
+    static final int MIN_HINT_LENGTH = 32;
+
+    /**
+     * A hint to recognise the key by. Any user with "Use AI Assistant" can read it, so a key of
+     * fewer than {@link #MIN_HINT_LENGTH} characters gets none (Anthropic and OpenAI keys are far longer).
+     */
+    static String hint(String key) {
+        if (key.isEmpty()) {
+            return "";
+        }
+        return key.length() >= MIN_HINT_LENGTH ? key.substring(0, 7) + "…" + key.substring(key.length() - 4) : "(not shown)";
     }
 
     private static String decrypt(String stored, Encryptor encryptor) {

@@ -989,7 +989,7 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
 
     const show = React.useCallback((s) => {
         setStatus(s);
-        setForm({ apiKey: "", provider: providerChoice(s.provider, s.baseUrl), baseUrl: s.baseUrl || "", adminApiKey: "", clearAdminApiKey: false, model: s.model || "", effort: s.effort || "high", maxToolCalls: s.maxToolCalls || 25, maxRunningQuestions: s.maxRunningQuestions || 20, maskPatterns: s.maskPatterns || "", responseLanguage: s.responseLanguage || "Automatic", reviewBeforeSending: s.reviewBeforeSending || "data", keepConversationsDays: s.keepConversationsDays || 0, dataType: s.dataType || "production" });
+        setForm({ apiKey: "", provider: providerChoice(s.provider, s.baseUrl), baseUrl: s.baseUrl || "", adminApiKey: "", clearApiKey: false, clearAdminApiKey: false, model: s.model || "", effort: s.effort || "high", maxToolCalls: s.maxToolCalls || 25, maxRunningQuestions: s.maxRunningQuestions || 20, maskPatterns: s.maskPatterns || "", responseLanguage: s.responseLanguage || "Automatic", reviewBeforeSending: s.reviewBeforeSending || "data", keepConversationsDays: s.keepConversationsDays || 0, dataType: s.dataType || "production" });
         clean();
         setTest({ state: "idle" });
         loadModels(false);
@@ -1141,7 +1141,9 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
         openAi && !mistral ? row("API base URL:", e("input", { type: "text", value: form.baseUrl, onChange: set("baseUrl"), placeholder: "https://api.openai.com/v1" }),
             "For example https://api.openai.com/v1, http://ollama-host:11434/v1 (Ollama) or http://vllm-host:8000/v1 (vLLM). The OIE server must reach it, and the model must support tool calling. The API key may stay empty for a local server.") : null,
         row("API key:", e("input", { type: "password", value: form.apiKey, onChange: set("apiKey"), autoComplete: "off" }),
-            status.apiKeySet ? "Set: " + status.apiKeyHint : "No API key set yet."),
+            e("span", { className: "claude-inline" },
+                status.apiKeySet ? "Set: " + status.apiKeyHint : "No API key set yet.",
+                status.apiKeySet ? e("label", null, e("input", { type: "checkbox", checked: form.clearApiKey, onChange: set("clearApiKey") }), " Remove the API key") : null)),
         row("Model:", e("span", { className: "claude-inline" },
             modelField(),
             e("button", { className: "btn", disabled: models.state === "loading", onClick: () => loadModels(true) }, "Refresh list")), modelHint),
@@ -1166,7 +1168,7 @@ function SettingsPanel({ setTasks, setSave, markDirty, markClean }) {
             "Test data only: users can turn masking off in the chat window and their choice is kept. Mixed data: users can turn masking off, but every new conversation starts masked again. Production data only: everything is always masked. Choose test data only when this server holds no real patient data."),
         form.dataType === "test" ? e("div", { className: "claude-data-warning", role: "alert" }, TEST_DATA_WARNING) : null,
         row("Extra mask patterns:", e("textarea", { rows: 4, value: form.maskPatterns, onChange: set("maskPatterns") }),
-            "Regular expressions, separated by ;; . They are masked in addition to the built-in rules (HL7 PID, NTE and text over 30 characters, GDT 3000-3107, BSN). The API keys are stored encrypted on the server and never sent back to the Administrator. Leave a key field empty to keep the current key."),
+            "Regular expressions, separated by ;; . They are masked in addition to the built-in rules (HL7 PID, NTE and text over 30 characters, GDT 3000-3107, BSN). The API keys are stored encrypted on the server and never sent back to the Administrator. Leave a key field empty to keep the current key; after changing the provider or the API base URL, enter the key again."),
         // The Admin API key and spend only apply to Anthropic; the billing button follows the provider.
         billing || !openAi ? e("h3", null, "Usage") : null,
         openAi ? null : row("Admin API key (optional):", e("input", { type: "password", value: form.adminApiKey, onChange: set("adminApiKey"), autoComplete: "off" }),
