@@ -365,7 +365,13 @@ Masked by default:
 - GDT patient fields 3000–3107 (raw, and XML from the GDT data type plugin)
 - EDIFACT health messages, raw and as XML from the EDIFACT data type plugin. In MEDLAB laboratory messages: the patient's birth date, name and numbers (PID), the patient address and phone (PAD), the doctor's name and address (ART), the names in ARA and KOP, and the sample or request number (IDE). In other health messages (MEDSPE, MEDVRY, MEDEUR, MEDRPT, …): PID and NAD after their qualifier, PNA, ADR, COM, the date of birth (DTM+BTH) and the letter text (FTX). In both, every value longer than 30 characters, except the hospital and laboratory names (ZKH, AFD). The segment tags, qualifiers, sequence numbers (ARA:1) and the results (BEP) stay readable. Trade messages such as ORDERS and INVOIC are not masked
 - 9-digit numbers that pass the eleven-test (Dutch BSN)
-- Credentials in channel configuration: elements named like password, passphrase, secret, token or apiKey
+- Credentials, everywhere (channel configuration, scripts, code templates, message content, logs and errors), also when masking is off for a question:
+  - elements named like password, passphrase, secret, token or apiKey (except `true` and `false`, such as `passwordEnabled`)
+  - the password in a URL (`sftp://user:***@host`) and `password=`/`pwd=` in a connection string
+  - `Basic` and `Bearer` values (`Authorization: Bearer ***`), API key headers such as `X-API-Key` and `Ocp-Apim-Subscription-Key`, and HTTP Sender headers and parameters named like a secret
+  - in scripts, a string literal assigned to, passed with or set on a name like password, pwd, secret, token, apiKey or authorization (`var password = '***'`, `setRequestProperty('Authorization', '***')`, `setPassword('***')`), and the password argument of `createDatabaseConnection`
+
+  A value with a `${placeholder}` stays visible, as does code that reads a password from somewhere else (`$cfg('dbPassword')`). If the assistant proposes a change to a script that contains such a `***`, the approval dialog warns you: approving it would replace the real value with `***`.
 - The values in a message's channel, connector, source and response maps and its custom metadata columns, because scripts often copy patient data there (for example PID-3 into `channelMap` as `mrn`). The keys stay readable, as do `true`, `false` and a response's status (such as SENT or ERROR), so the assistant still sees which variables a channel sets and whether they are filled
 - Your own regular expressions under *Settings > AI Assistant > Mask patterns*
 
@@ -393,7 +399,7 @@ On a test server, masking can hide exactly the values you are debugging. *Settin
 | Mixed data | Shown. You can turn masking off, but every new or continued conversation starts masked again |
 | Test data only | Shown. You can turn masking off, and your choice is kept for new conversations while the Administrator is open |
 
-With the checkbox off, the question and the data the assistant looks up are sent unmasked; the chat shows *Masking is off for this question* and the audit event "data sent to …" records `masked: no`. Credentials in channel configuration stay hidden either way. The server checks the setting for every question, so with *Production data only* nothing is ever sent unmasked, whatever a client asks. Settings shows a warning while *Test data only* is selected: choose it only when the server holds no real patient data, and remember that saved conversations and exports then contain the unmasked data.
+With the checkbox off, the question and the data the assistant looks up are sent unmasked; the chat shows *Masking is off for this question* and the audit event "data sent to …" records `masked: no`. Credentials stay hidden either way. The server checks the setting for every question, so with *Production data only* nothing is ever sent unmasked, whatever a client asks. Settings shows a warning while *Test data only* is selected: choose it only when the server holds no real patient data, and remember that saved conversations and exports then contain the unmasked data.
 
 ### Does masking affect the answers?
 

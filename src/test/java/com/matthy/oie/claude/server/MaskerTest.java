@@ -17,6 +17,53 @@ public class MaskerTest {
 
     private final Masker masker = new Masker(null);
 
+    /** Masking off (test data): patient data stays, connector credentials in channel XML never go out. */
+    @Test
+    public void maskCredentialsHidesOnlyCredentials() {
+        String xml = "<properties class=\"com.mirth.connect.connectors.jdbc.DatabaseReceiverProperties\">"
+                + "<url>jdbc:postgresql://db/lab</url><username>lab</username><password>S3cret!</password>"
+                + "<passPhrase>pp</passPhrase><keyFilePassword>k</keyFilePassword><apiKey>abc</apiKey>"
+                + "<authToken>t</authToken><password></password></properties>\rPID|1||12345^^^HOSP||Jansen^Piet";
+        String out = Masker.maskCredentials(xml);
+        assertFalse(out, out.contains("S3cret!"));
+        assertTrue(out, out.contains("<password>***</password>"));
+        assertTrue(out, out.contains("<passPhrase>***</passPhrase>"));
+        assertTrue(out, out.contains("<keyFilePassword>***</keyFilePassword>"));
+        assertTrue(out, out.contains("<apiKey>***</apiKey>"));
+        assertTrue(out, out.contains("<authToken>***</authToken>"));
+        assertTrue(out, out.contains("<password></password>"));
+        assertTrue(out, out.contains("<username>lab</username>"));
+        assertTrue(out, out.contains("PID|1||12345^^^HOSP||Jansen^Piet"));
+        assertEquals("", Masker.maskCredentials(""));
+        assertEquals(null, Masker.maskCredentials(null));
+    }
+
+    /** A Configuration Map connection string as OIE fills it in, e.g. in sent content or a JDBC error. */
+    @Test
+    public void maskCredentialsHidesConnectionStringPasswords() {
+        assertEquals("URL: jdbc:sqlserver://db:1433;databaseName=lab;user=lab;password=***;encrypt=true",
+                Masker.maskCredentials("URL: jdbc:sqlserver://db:1433;databaseName=lab;user=lab;password=S3cret!;encrypt=true"));
+        assertEquals("<url>jdbc:mysql://db/lab?user=lab&amp;password=***&amp;ssl=true</url>",
+                Masker.maskCredentials("<url>jdbc:mysql://db/lab?user=lab&amp;password=S3cret!&amp;ssl=true</url>"));
+        assertEquals("Server=db;Database=lab;Uid=lab;Pwd=***;", Masker.maskCredentials("Server=db;Database=lab;Uid=lab;Pwd=S3cret!;"));
+        assertEquals("Cannot connect to postgresql://lab:***@db:5432/lab", Masker.maskCredentials("Cannot connect to postgresql://lab:S3cret!@db:5432/lab"));
+        assertEquals("<host>sftp://lab:***@files</host>", Masker.maskCredentials("<host>sftp://lab:S3cret!@files</host>"));
+        // Placeholders and URLs without a password stay as they are.
+        assertEquals("jdbc:sqlserver://db;password=${lab.db.password}", Masker.maskCredentials("jdbc:sqlserver://db;password=${lab.db.password}"));
+        assertEquals("ftp://${user}:${pass}@files", Masker.maskCredentials("ftp://${user}:${pass}@files"));
+        assertEquals("http://host:8080/path mailto:a@b", Masker.maskCredentials("http://host:8080/path mailto:a@b"));
+    }
+
+    @Test
+    public void maskHidesConnectionStringPasswords() {
+        assertTrue(masker.mask("jdbc:postgresql://db/lab?password=S3cret!").endsWith("password=***"));
+    }
+
+    @Test
+    public void maskStillHidesCredentials() {
+        assertEquals("<password>***</password>", masker.mask("<password>S3cret!</password>"));
+    }
+
     @Test
     public void masksRawGdtPatientLinesButKeepsResults() {
         String gdt = "0163101Samplesmith\r\n0113102John\r\n017310301101945\r\n0118420142\r\n";
@@ -105,7 +152,7 @@ public class MaskerTest {
     @Test
     public void masksCredentialsInConfiguration() {
         String xml = "<host>db01</host><username>oie</username><password>S3cret!</password><passPhrase>x</passPhrase><encryptPassword>false</encryptPassword>";
-        assertEquals("<host>db01</host><username>oie</username><password>***</password><passPhrase>***</passPhrase><encryptPassword>***</encryptPassword>", masker.mask(xml));
+        assertEquals("<host>db01</host><username>oie</username><password>***</password><passPhrase>***</passPhrase><encryptPassword>false</encryptPassword>", masker.mask(xml));
     }
 
     @Test

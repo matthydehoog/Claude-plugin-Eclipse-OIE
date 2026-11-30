@@ -204,7 +204,9 @@ oie-mcp-server:
   NAD, PNA, ADR, COM, the date of birth and the FTX text; long values in both (not in ZKH, AFD). Tags, qualifiers and
   results (BEP) stay readable; trade messages (ORDERS, INVOIC) are not masked
 - 9-digit numbers that pass the eleven-test (Dutch BSN)
-- credentials in channel configuration: elements named like password, passphrase, secret, token or apiKey
+- credentials, also with masking off: password, secret, token and API key settings, passwords in URLs and
+  connection strings, `Basic`/`Bearer` values and API key headers, and password, secret, token or API key
+  literals in scripts (including the password of `createDatabaseConnection`); `${placeholders}` stay visible
 - the values in a message's channel, connector, source and response maps and its custom metadata (keys,
   `true`/`false` and a response's status stay readable)
 - your own patterns under *Settings > AI Assistant*
