@@ -8,6 +8,8 @@ name: Catalog PR
 #
 # Needs the secret CATALOG_TOKEN: a classic PAT with the public_repo scope (a fine-grained
 # PAT cannot open a pull request on someone else's repository). Without it the job is skipped.
+# The token is set only on the steps that need it (the token check and the push/PR step), so
+# code from the catalog repository, such as scripts/build-index.mjs, never runs with it (#106).
 #
 # Releases created by a workflow with GITHUB_TOKEN do not fire `release`; build.yml then calls
 # this workflow itself (workflow_call) after creating the release.
@@ -41,10 +43,11 @@ jobs:
       FORK_REPO: ${{ github.repository_owner }}/oie-community-catalog
       SRC_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
-      GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
     steps:
       - name: Check the catalog token
         id: token
+        env:
+          GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::notice::CATALOG_TOKEN is not set, so no catalog PR is filed for ${TAG}."
@@ -158,6 +161,8 @@ jobs:
 
       - name: Push to the fork and open or refresh the catalog PR
         if: steps.token.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
         run: |
           BRANCH="${ID}-${VERSION}"
           OWNER="${FORK_REPO%%/*}"
