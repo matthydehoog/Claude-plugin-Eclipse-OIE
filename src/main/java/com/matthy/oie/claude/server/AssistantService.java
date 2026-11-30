@@ -773,7 +773,7 @@ public class AssistantService {
      * installed; without it every user may do everything, as in OIE). Fails closed on errors.
      */
     private boolean authorized(int userId, String address, String tool) {
-        String operation = OieTools.OPERATIONS.get(tool);
+        Operation operation = OieTools.operation(tool);
         if (operation == null) {
             // Fails closed: every tool must name the OIE operation it needs (OieToolsTest checks this).
             logger.warn("AI Assistant: tool " + tool + " has no OIE permission mapped; refused");
@@ -781,7 +781,7 @@ public class AssistantService {
         }
         try {
             return ControllerFactory.getFactory().createAuthorizationController()
-                    .isUserAuthorized(userId, new Operation(operation, operation, Operation.ExecuteType.SYNC, false), new HashMap<>(), address, false);
+                    .isUserAuthorized(userId, operation, new HashMap<>(), address, false);
         } catch (Exception e) {
             logger.warn("AI Assistant: authorization check for " + tool + " failed", e);
             return false;

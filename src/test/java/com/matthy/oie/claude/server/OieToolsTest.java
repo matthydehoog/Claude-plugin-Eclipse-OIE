@@ -122,6 +122,18 @@ public class OieToolsTest {
         assertEquals(tools, new TreeSet<>(OieTools.OPERATIONS.keySet()));
     }
 
+    /** The server log is checked as OIE's Server Log servlet registers it: "Server Log#getMirthServerLogs". */
+    @Test
+    public void serverLogIsCheckedAsTheServerLogExtensionOperation() {
+        com.mirth.connect.client.core.Operation log = OieTools.operation("oie_server_log");
+        assertTrue(log instanceof com.mirth.connect.client.core.ExtensionOperation);
+        assertEquals("Server Log#getMirthServerLogs", log.getName());
+        assertEquals("getChannel", OieTools.operation("oie_get_channel").getName());
+        assertFalse(OieTools.operation("oie_get_channel") instanceof com.mirth.connect.client.core.ExtensionOperation);
+        assertEquals(null, OieTools.operation("oie_no_such_tool"));
+        assertTrue(OieTools.OPERATIONS.keySet().containsAll(OieTools.OPERATION_EXTENSIONS.keySet()));
+    }
+
     @Test
     public void writeToolsAreActionsAndReadToolsAreNot() {
         for (String name : new String[] { "oie_create_channel", "oie_deploy_channel", "oie_update_channel_description" }) {

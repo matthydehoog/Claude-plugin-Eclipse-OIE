@@ -37,6 +37,8 @@ import java.util.function.Function;
 import org.apache.ibatis.session.SqlSession;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mirth.connect.client.core.ExtensionOperation;
+import com.mirth.connect.client.core.Operation;
 import com.mirth.connect.donkey.model.channel.CronProperty;
 import com.mirth.connect.donkey.model.channel.DebugOptions;
 import com.mirth.connect.donkey.model.channel.DeployedState;
@@ -99,7 +101,8 @@ public class OieTools {
      * The OIE operation each tool corresponds to, i.e. what the Administrator itself would call for
      * the same data or change. The user must be authorized for it (their own role, via the RBAC
      * extension when installed); Claude never gets more than the user could see or do.
-     * Tools without an entry (server info) need no permission, like OIE's own version/status calls.
+     * A tool without an entry is refused (AssistantService.authorized fails closed). An operation of
+     * an extension servlet also needs its extension name in {@link #OPERATION_EXTENSIONS}.
      */
     static final Map<String, String> OPERATIONS = Map.ofEntries(
             // JVM, OS, memory and disk: OIE's "System Information" (GET /system/jvm).
@@ -135,6 +138,24 @@ public class OieTools {
             Map.entry("oie_update_filter", "updateChannel"),
             Map.entry("oie_update_transformer", "updateChannel"),
             Map.entry("oie_create_channel", "createChannel"));
+
+    /**
+     * Tools whose operation belongs to an extension servlet rather than the core API. OIE registers
+     * such an operation as "extension#operation" (an {@link ExtensionOperation}), so that is the
+     * name its permission is checked under. "Server Log" is ServerLogServletInterface.PLUGIN_NAME.
+     */
+    static final Map<String, String> OPERATION_EXTENSIONS = Map.of("oie_server_log", "Server Log");
+
+    /** The OIE operation to check for a tool, as OIE's own servlet registers it, or null if the tool has none. */
+    static Operation operation(String tool) {
+        String name = OPERATIONS.get(tool);
+        if (name == null) {
+            return null;
+        }
+        Operation operation = new Operation(name, name, Operation.ExecuteType.SYNC, false);
+        String extension = OPERATION_EXTENSIONS.get(tool);
+        return extension == null ? operation : new ExtensionOperation(extension, operation);
+    }
 
     /** A tool as offered to Claude. */
     public static final class Spec {
