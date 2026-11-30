@@ -134,6 +134,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
 
     private final JPasswordField adminKeyField = new JPasswordField(40);
     private final JLabel adminKeyStatus = new JLabel();
+    private final JCheckBox clearKey = new JCheckBox("Remove the API key");
     private final JCheckBox clearAdminKey = new JCheckBox("Remove the Admin API key");
     private final JLabel spendOrganization = new JLabel("–");
     private final JLabel spendWorkspace = new JLabel("");
@@ -166,6 +167,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         });
         modelNote.setForeground(new Color(0x707070));
         maskPatterns.setLineWrap(true);
+        clearKey.setBackground(Color.WHITE);
         clearAdminKey.setBackground(Color.WHITE);
         spendOrganization.setFont(spendOrganization.getFont().deriveFont(Font.BOLD));
         spendNote.setForeground(new Color(0x707070));
@@ -181,7 +183,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         form.add(new JLabel("API key:"));
         form.add(apiKeyField, "wrap, growx");
         form.add(new JLabel(""));
-        form.add(apiKeyStatus, "wrap");
+        form.add(leftRow(apiKeyStatus, clearKey), "wrap");
         form.add(new JLabel("Model:"));
         form.add(leftRow(modelBox, refreshModels), "wrap");
         form.add(new JLabel(""));
@@ -223,7 +225,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         form.add(new JLabel(""));
         form.add(new JLabel("<html>Regular expressions, separated by <code>;;</code>. They are masked in addition to the built-in rules "
                 + "(HL7 PID, NTE and text over 30 characters, GDT 3000-3107, BSN).<br>The API keys are stored encrypted on the server and never sent back to the Administrator. "
-                + "Leave a key field empty to keep the current key.</html>"), "wrap, w 600!");
+                + "Leave a key field empty to keep the current key; after changing the provider or the API base URL, enter the key again.</html>"), "wrap, w 600!");
 
         form.add(header(new JSeparator()), "span, growx, gaptop 12, gapbottom 6, wrap");
         form.add(header(new JLabel("<html><b>Usage</b></html>")), "span, left, wrap");
@@ -286,6 +288,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
             updateTestDataWarning();
         });
         keepDays.addChangeListener(e -> markChanged());
+        clearKey.addActionListener(e -> markChanged());
         clearAdminKey.addActionListener(e -> markChanged());
         refreshSpend.addActionListener(e -> loadSpend(true));
         refreshModels.addActionListener(e -> loadModels(true));
@@ -375,6 +378,7 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
         body.put("provider", storedProvider(providerBox.getSelectedIndex()));
         body.put("baseUrl", providerBox.getSelectedIndex() == MISTRAL ? MISTRAL_BASE_URL : baseUrlField.getText().trim());
         body.put("adminApiKey", new String(adminKeyField.getPassword()).trim());
+        body.put("clearApiKey", clearKey.isSelected());
         body.put("clearAdminApiKey", clearAdminKey.isSelected());
         body.put("model", String.valueOf(modelBox.getSelectedItem()).trim());
         body.put("effort", String.valueOf(effortBox.getSelectedItem()));
@@ -416,7 +420,10 @@ public class ClaudeSettingsPanel extends AbstractSettingsPanel {
             providerBox.setSelectedIndex(providerChoice(s.path("provider").asText(""), s.path("baseUrl").asText("")));
             baseUrlField.setText(s.path("baseUrl").asText(""));
             showProviderFields();
-            apiKeyStatus.setText(s.path("apiKeySet").asBoolean() ? "Set: " + s.path("apiKeyHint").asText() : "No API key set yet.");
+            boolean keySet = s.path("apiKeySet").asBoolean();
+            apiKeyStatus.setText(keySet ? "Set: " + s.path("apiKeyHint").asText() : "No API key set yet.");
+            clearKey.setSelected(false);
+            clearKey.setVisible(keySet);
             adminKeyField.setText("");
             clearAdminKey.setSelected(false);
             boolean adminSet = s.path("adminApiKeySet").asBoolean();

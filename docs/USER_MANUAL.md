@@ -101,7 +101,7 @@ The key is stored encrypted on the server and never sent back to the Administrat
 | --- | --- | --- |
 | Provider | Anthropic (Claude) | *OpenAI-compatible* uses another model through an OpenAI-compatible API instead, *Mistral* uses Mistral's API (see *Other models* below) |
 | API base URL | none | Only for an OpenAI-compatible provider, for example `https://api.openai.com/v1` or `http://ollama-host:11434/v1`; fixed at `https://api.mistral.ai/v1` for Mistral |
-| API key | none | Anthropic key used for every question; for an OpenAI-compatible provider its key, or empty for a local server without one |
+| API key | none | Anthropic key used for every question; for an OpenAI-compatible provider its key, or empty for a local server without one. Stored encrypted; *Remove the API key* deletes it. After changing the provider or the API base URL, enter the key again: the stored key is removed, so it never goes to another address. The settings show only the start and end of a long key, and nothing of a key shorter than 32 characters |
 | Model | `claude-opus-5` | The Claude model that answers. The list shows the models your API key can use, newest first, as Anthropic reports them; you can also type a model ID |
 | Effort | `high` | How hard the assistant thinks; lower is faster and cheaper |
 | Max tool calls | 25 | Lookups the assistant may do for one question |

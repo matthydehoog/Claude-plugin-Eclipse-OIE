@@ -157,6 +157,43 @@ public class SettingsTest {
         assertEquals("anthropic", openAi.merge(MAPPER.readTree("{\"provider\":\"nonsense\"}")).provider);
     }
 
+    /** The stored key is only reused for the provider and address it was entered for. */
+    @Test
+    public void theApiKeyIsNotKeptWhenItWouldGoToAnotherAddress() throws Exception {
+        String anthropicKey = "sk-ant-api03-" + "x".repeat(80);
+        Settings anthropic = new Settings(anthropicKey, "sk-ant-admin01-key", "claude-opus-5", "high", 25, "", null, null, 0);
+        // Other changes keep the key, also when the client resends the same provider.
+        assertEquals(anthropicKey, anthropic.merge(MAPPER.readTree("{\"effort\":\"low\"}")).apiKey);
+        assertEquals(anthropicKey, anthropic.merge(MAPPER.readTree("{\"provider\":\"anthropic\",\"baseUrl\":\"\"}")).apiKey);
+
+        // Switching to an OpenAI-compatible server without a new key removes the stored key.
+        Settings local = anthropic.merge(MAPPER.readTree("{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://other-host:8080/v1\"}"));
+        assertEquals("", local.apiKey);
+        assertEquals("http://other-host:8080/v1", local.baseUrl);
+        // The Admin API key only goes to Anthropic, whatever the provider, so it stays.
+        assertEquals("sk-ant-admin01-key", local.adminApiKey);
+
+        // With a new key in the same update, that key is used.
+        Settings withKey = anthropic.merge(MAPPER.readTree("{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://ollama:11434/v1\",\"apiKey\":\"local-secret\"}"));
+        assertEquals("local-secret", withKey.apiKey);
+        // Same base URL (a trailing slash does not count): kept. Another base URL: removed.
+        assertEquals("local-secret", withKey.merge(MAPPER.readTree("{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://ollama:11434/v1/\"}")).apiKey);
+        assertEquals("", withKey.merge(MAPPER.readTree("{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://elsewhere:11434/v1\"}")).apiKey);
+        assertEquals("", withKey.merge(MAPPER.readTree("{\"provider\":\"anthropic\"}")).apiKey);
+
+        // clearApiKey removes it without any other change.
+        assertEquals("", anthropic.merge(MAPPER.readTree("{\"clearApiKey\":true}")).apiKey);
+    }
+
+    @Test
+    public void aShortKeyGetsNoHint() {
+        assertEquals("", Settings.hint(""));
+        assertEquals("(not shown)", Settings.hint("abcd123456"));
+        assertEquals("(not shown)", Settings.hint("x".repeat(Settings.MIN_HINT_LENGTH - 1)));
+        String key = "sk-ant-api03-" + "abcdefghij".repeat(8) + "WXYZ";
+        assertEquals("sk-ant-…WXYZ", Settings.hint(key));
+    }
+
     @Test
     public void anOpenAiModelIsNotToldItIsClaude() {
         Settings openAi = new Settings("", "", "gpt-4.1", "high", 25, "", null, null, 0, "openai-compatible", "https://api.openai.com/v1");
