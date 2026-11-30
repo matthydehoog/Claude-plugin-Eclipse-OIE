@@ -611,7 +611,7 @@ public class AssistantService {
             // Checked again at approval: the user's role may have changed since Claude proposed it.
             result = missingPermission(pending.toolName);
             job.emit("error", pending.prepared.title + " not run: you do not have the OIE permission for it.");
-            audit(context, pending, ServerEvent.Outcome.FAILURE, "Not authorized");
+            audit(job, context, pending, ServerEvent.Outcome.FAILURE, "Not authorized");
         } else if (!approved) {
             result = "The user rejected this action. Do not run it and do not propose it again unless the user asks for it.";
             job.emit("info", "Action rejected: " + pending.prepared.title);
@@ -619,12 +619,12 @@ public class AssistantService {
             try {
                 result = pending.prepared.runner.run(context);
                 job.emit("action", pending.prepared.title + ": " + result);
-                audit(context, pending, ServerEvent.Outcome.SUCCESS, result);
+                audit(job, context, pending, ServerEvent.Outcome.SUCCESS, result);
             } catch (Exception e) {
                 logger.warn("AI Assistant action " + pending.toolName + " failed", e);
                 result = "Failed: " + e.getMessage();
                 job.emit("error", pending.prepared.title + " failed: " + e.getMessage());
-                audit(context, pending, ServerEvent.Outcome.FAILURE, String.valueOf(e.getMessage()));
+                audit(job, context, pending, ServerEvent.Outcome.FAILURE, String.valueOf(e.getMessage()));
             }
         }
         job.resumed();
@@ -703,10 +703,11 @@ public class AssistantService {
             }
             prepared = prepared.withWarning(scriptWarning(errors));
         }
-        // The confirmation dialog shows the detail, so it goes through the masker like everything else.
-        OieTools.PreparedAction shown = new OieTools.PreparedAction(prepared.title, mask(job.masked, prepared.detail), prepared.runner)
-                .withChanges(prepared.changes == null ? null : mask(job.masked, prepared.changes));
-        ChatJob.PendingAction pending = job.await(name, shown, false);
+        // The approval dialog shows exactly what runs on approval, unmasked, so the approver sees
+        // everything they approve. It only goes to the approving user, who
+        // holds the OIE permission for the action (checked above and again in decide), never to the
+        // model. The audit event keeps a masked copy (see audit).
+        ChatJob.PendingAction pending = job.await(name, prepared, false);
         try {
             return pending.decision.get(ACTION_TIMEOUT_MINUTES, TimeUnit.MINUTES);
         } catch (TimeoutException e) {
@@ -888,7 +889,12 @@ public class AssistantService {
         return json.length() > 300 ? json.substring(0, 300) + "…}" : json;
     }
 
-    private void audit(ServerEventContext context, ChatJob.PendingAction pending, ServerEvent.Outcome outcome, String result) {
+    /** The action's detail as written to the audit event: masked as the conversation is, because events are read by others too. */
+    String auditDetail(ChatJob job, ChatJob.PendingAction pending) {
+        return mask(job.masked, pending.prepared.detail);
+    }
+
+    private void audit(ChatJob job, ServerEventContext context, ChatJob.PendingAction pending, ServerEvent.Outcome outcome, String result) {
         try {
             ServerEvent event = new ServerEvent(ControllerFactory.getFactory().createConfigurationController().getServerId(), "AI Assistant: " + pending.prepared.title);
             event.setLevel(ServerEvent.Level.INFORMATION);
@@ -898,7 +904,7 @@ public class AssistantService {
             }
             Map<String, String> attributes = new HashMap<>();
             attributes.put("tool", pending.toolName);
-            attributes.put("detail", pending.prepared.detail);
+            attributes.put("detail", auditDetail(job, pending));
             attributes.put("result", result);
             event.setAttributes(attributes);
             ControllerFactory.getFactory().createEventController().dispatchEvent(event);

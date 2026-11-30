@@ -63,6 +63,7 @@ public class AssistantServiceTest {
     private static final int USER = 7;
     private static final String ADDRESS = "127.0.0.1";
     private static final long WAIT_MS = 5000;
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
 
     private ControllerFactory previousFactory;
     private AuthorizationController authorization;
@@ -260,6 +261,33 @@ public class AssistantServiceTest {
         assertEquals(ServerEvent.Outcome.FAILURE, audit.getOutcome());
         assertEquals("Not authorized", audit.getAttributes().get("result"));
         assertEquals("oie_deploy_channel", audit.getAttributes().get("tool"));
+    }
+
+    /**
+     * The approval dialog shows exactly what is saved on approval, unmasked, so the approver sees
+     * everything they approve. The audit event, read by others too, stays masked.
+     */
+    @Test
+    public void theApproverSeesTheChangeUnmaskedAndTheAuditStaysMasked() throws Exception {
+        channel();
+        String proposed = "var probe = <PID.5>{logger.error('ran')}</PID.5>;\nPID|1||12345^^^HOSP^MR||Jansen^Piet||19800101|M";
+        String input = MAPPER.writeValueAsString(Map.of("channel", "ch-1", "description", proposed));
+        AssistantService service = service(Settings.REVIEW_OFF, new String[] { "oie_update_channel_description", input });
+        ChatJob job = service.startChat(USER, ADDRESS, null, "Describe it", null);
+        await(() -> job.pending() != null, "the approval");
+
+        JsonNode shown = job.toJson(0).path("pendingAction");
+        assertTrue(shown.toString(), shown.path("detail").asText().contains("<PID.5>{logger.error('ran')}</PID.5>"));
+        assertTrue(shown.toString(), shown.path("detail").asText().contains("Jansen^Piet"));
+        String audited = service.auditDetail(job, job.pending());
+        assertFalse(audited, audited.contains("logger.error"));
+        assertFalse(audited, audited.contains("Jansen"));
+
+        service.decide(job, job.pending().id, true, new ServerEventContext(USER), ADDRESS);
+        await(() -> finished(job), "the chat");
+        String detail = dispatchedEvents().get(0).getAttributes().get("detail");
+        assertFalse(detail, detail.contains("Jansen"));
+        assertFalse(detail, detail.contains("logger.error"));
     }
 
     @Test
