@@ -265,7 +265,7 @@ The user sends, edits or withholds it (`POST /jobs/{id}/review`). **Edited text 
 | Run AI Assistant actions (`PERMISSION_ACTIONS`) | confirm an action |
 | Manage AI Assistant settings (`PERMISSION_SETTINGS`) | change settings, test the connection, read spend |
 
-On top of that, **every tool checks the user's own OIE permission** for its operation (`AuthorizationController.isUserAuthorized`, through the RBAC extension when installed). A tool the user lacks is skipped and Claude is told which permission is missing. The check fails closed on errors. Users with channel restrictions cannot use the assistant, because the tools see all channels.
+On top of that, **every tool checks the user's own OIE permission** for its operation (`AuthorizationController.isUserAuthorized`, through the RBAC extension when installed). A tool the user lacks is skipped and Claude is told which permission is missing. The check fails closed on errors, and on a tool with no operation in `OieTools.OPERATIONS`. An operation of an extension servlet (the server log: `Server Log#getMirthServerLogs`) is checked as an `ExtensionOperation`, the way OIE registers it; listed in `OieTools.OPERATION_EXTENSIONS`. Users with channel restrictions cannot use the assistant, because the tools see all channels.
 
 Audit events:
 
