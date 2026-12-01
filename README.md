@@ -194,10 +194,15 @@ oie-mcp-server:
   number); whole NK1, GT1, IN1, IN2 and MRG segments except the set ID (ER7 and XML)
 - FHIR resources in JSON and XML: in Patient, RelatedPerson, Person and Practitioner the name,
   identifier, telecom, address, birthDate, photo, contact and personal extensions (e.g. mother's
-  maiden name); in every resource identifier values, reference displays, the narrative (`text.div`)
-  and XML comments. Structure, codes and other resources stay readable
+  maiden name), and their own id and deceasedDateTime; in every resource identifier and
+  masterIdentifier values, reference displays, the id in references to those resources
+  (`Patient/***`), the narrative (`text.div`) and XML comments. Structure, codes and other
+  resources stay readable
 - HL7 v2 NTE comments (NTE-3 onwards) and every HL7 text value longer than 30 characters, such as
-  free-text notes or a base64 PDF in OBX-5; shorter coded values stay readable (ER7 and XML)
+  free-text notes or a base64 PDF in OBX-5; shorter coded values stay readable (ER7 and XML), also
+  with another field separator declared in MSH
+- HL7 and FHIR written in a string in a script or JSON (escaped `\r`, one segment per line), and the
+  values filled into a destination's settings from `${variables}` in its Sent content
 - GDT patient fields 3000-3107 (raw and XML from the GDT data type plugin)
 - EDIFACT health messages, raw and XML from the EDIFACT data type plugin: in MEDLAB the patient
   (PID, PAD), the doctors (ART, ARA, KOP) and the sample number (IDE); in other MED* messages PID,

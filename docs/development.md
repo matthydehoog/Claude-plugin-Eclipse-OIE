@@ -232,14 +232,16 @@ A new channel (`oie_create_channel`, also a changed copy) is created **disabled 
 
 Everything that goes to Anthropic (questions, context, tool results) goes through `Masker.mask` first. It is a port of `mask.ts` from `oie-mcp-server`: a safety net, not anonymisation. The order matters:
 
-1. **XML-escaped text first.** Tool results are often XStream XML, in which a message is escaped (`&lt;`, `&#xd;`). Escaped text between tags is unescaped, masked recursively and escaped again. Without this, HL7 inside `oie_get_message` would never match (a bug fixed in 0.2.7).
+1. **XML-escaped text first.** Tool results are often XStream XML, in which a message is escaped (`&lt;`, `&#xd;`). Escaped text between tags is unescaped, masked recursively and escaped again. Without this, HL7 inside `oie_get_message` would never match (a bug fixed in 0.2.7). String literals in scripts and JSON (`STRING_LITERAL`) get the same treatment when they hold an escape or start with an HL7 segment: unescaped (`\r`, `\"`, `\uXXXX`), masked recursively, escaped again, and left exactly as they were when nothing is masked.
 2. **Credentials** in channel XML: elements named like password, passphrase, secret, token or apiKey.
 3. **EDIFACT** (`EdifactMasker`): MEDLAB and other MED* health messages, raw and as XML from the EDIFACT data type; trade messages are left alone. It runs before HL7, whose patterns are written not to match EDIFACT.
-4. **HL7 v2** ER7 and XML: PID and PV1 fields, whole NK1, GT1, IN1, IN2 and MRG segments except the set ID, NTE comments, and any value longer than 30 characters.
+4. **HL7 v2** ER7 and XML: PID and PV1 fields, whole NK1, GT1, IN1, IN2 and MRG segments except the set ID, NTE comments, and any value longer than 30 characters. The NTE and long-value rules are also run with every other field separator an MSH segment in the text declares (`maskOtherSeparators`).
 5. **GDT** patient fields 3000–3107, raw and as XML from the GDT data type.
-6. **FHIR** (`FhirMasker`): JSON parsed with positions and XML by pattern; personal elements of Patient, RelatedPerson, Person and Practitioner, identifier values and reference displays in every resource, narratives and XML comments.
+6. **FHIR** (`FhirMasker`): JSON parsed with positions and XML by pattern; personal elements of Patient, RelatedPerson, Person and Practitioner, the person resource's own id and deceasedDateTime, identifier and masterIdentifier values and reference displays in every resource, the id in a reference or fullUrl to a person resource (`Patient/***`), narratives and XML comments.
 7. **Dutch BSN**: nine digits passing the eleven-test.
 8. **The user's own patterns** from the settings.
+
+Two things happen in `OieTools` before the masker sees the result, because only the tool knows them: `firstLines` (errors, event attributes, stack traces) masks before it cuts, so a resource cut in the middle is still recognised; and `maskSentValues` masks, in a destination's Sent content, the parts OIE filled in from `${variables}` (`SentValues`, using the configured settings as a template; `${message.*}` is left to the masker). Both only when the result is masked, which `OieTools.run` keeps in a thread-local.
 
 The README's *Privacy* section is the user-facing list; keep it in step. Add a test with a realistic message for every rule, and check that structure, codes and other resources stay readable.
 
@@ -349,6 +351,7 @@ There are over 240 tests (JUnit 4; `mvn test` prints the current count). They ne
 | `AssistantServiceTest` | With a scripted model loop and Mockito fakes for the OIE controllers: a tool the user has no permission for is skipped; an action is not proposed without *Run AI Assistant actions*, is checked again for the approver, runs once when approved and not when rejected; *Review before sending* withholds data, masks edits again, and can withhold the question itself; the data audit records IDs and counts but no content; cancelling while an action waits runs nothing; a job belongs to its user |
 | `MaskerTest` | HL7 ER7 and XML rules, the encoded separator after a masked last field, person segments, credentials, GDT raw and XML, BSN, own patterns |
 | `EdifactMaskerTest` | MEDLAB and MEDSPE, raw and XML, trade messages untouched, ZKH and AFD readable |
+| `EmbeddedDataMaskingTest` | HL7 in script and JSON strings (escaped, concatenated), another field separator, FHIR ids, dates of death, masterIdentifier and person references, FHIR inside a JSON string, Sent content values; script code and ordinary strings left alone |
 | `FhirMaskerTest` | Person resources in JSON and XML, personal extensions, identifiers, reference displays, narratives, Bundles, FHIR escaped inside tool XML, other resources left readable |
 | `ChannelEditorTest` | Version attributes (also nested), wrappers, malformed XML, credentials emptied, descriptions and generated scripts |
 | `ConversationStoreTest` | Saving, listing and loading per user, replacing, expiry, damaged files, Markdown export, titles |

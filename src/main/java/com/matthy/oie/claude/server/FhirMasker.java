@@ -25,7 +25,9 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>in Patient, RelatedPerson, Person and Practitioner: name, identifier, telecom, address,
  * birthDate, photo and contact, as a whole;</li>
- * <li>in every resource: the value of each identifier, and the display of each reference;</li>
+ * <li>in those resources also their own id and deceasedDateTime;</li>
+ * <li>in every resource: the value of each identifier and masterIdentifier, the display of each
+ * reference, and the id in a reference or fullUrl to one of those resources (Patient/***);</li>
  * <li>the narrative (text.div), which repeats the data in readable form.</li>
  * </ul>
  * Structure, resource types and codes stay readable.
@@ -34,6 +36,11 @@ final class FhirMasker {
 
     static final Set<String> PERSON_RESOURCES = Set.of("Patient", "RelatedPerson", "Person", "Practitioner");
     static final Set<String> PERSON_ELEMENTS = Set.of("name", "identifier", "telecom", "address", "birthDate", "photo", "contact");
+    /** Elements of the person resource itself that identify the person: its id (often the patient number) and date of death. */
+    static final Set<String> PERSON_OWN_ELEMENTS = Set.of("id", "deceasedDateTime");
+
+    /** The id in a reference or URL to a person resource: Patient/123, https://server/fhir/Patient/123/_history/2. */
+    static final Pattern PERSON_REFERENCE = Pattern.compile("(?:^|/)(?:" + String.join("|", PERSON_RESOURCES) + ")/([^/?#\\s\"]+)");
 
     /**
      * Extension values in a person resource that can hold personal data (a mother's maiden name, a
@@ -89,7 +96,7 @@ final class FhirMasker {
             if (span[0] < last) {
                 continue; // inside a value that is masked as a whole already
             }
-            sb.append(text, last, span[0]).append(MASKED_JSON);
+            sb.append(text, last, span[0]).append(span.length > 2 ? Masker.MASK : MASKED_JSON);
             last = span[1];
         }
         return sb.append(text, last, text.length()).toString();
@@ -164,9 +171,11 @@ final class FhirMasker {
             String key = field.getKey();
             Node value = field.getValue();
             String base = key.startsWith("_") ? key.substring(1) : key;
-            if (person && PERSON_ELEMENTS.contains(base)) {
+            if (person && (PERSON_ELEMENTS.contains(base) || PERSON_OWN_ELEMENTS.contains(base))) {
                 spans.add(new int[] { value.start, value.end });
-            } else if (key.equals("identifier")) {
+            } else if ((key.equals("reference") || key.equals("fullUrl")) && value.type == Node.STRING) {
+                maskPersonReference(value, spans);
+            } else if (key.equals("identifier") || key.equals("masterIdentifier")) {
                 maskIdentifierValues(value, spans);
                 walk(value, spans, inPerson);
             } else if (key.equals("text") && value.type == Node.OBJECT && value.fields.containsKey("div")) {
@@ -175,6 +184,20 @@ final class FhirMasker {
             } else {
                 walk(value, spans, inPerson);
             }
+        }
+    }
+
+    /**
+     * Only the id of a reference to a person resource, so the reference still shows what it points
+     * to. A span of three numbers is replaced by the mask without quotes (it is inside the string).
+     */
+    private static void maskPersonReference(Node value, List<int[]> spans) {
+        if (value.end - value.start - 2 != value.string.length()) {
+            return; // escapes in the string: positions would not match; the identifier rules still apply
+        }
+        Matcher m = PERSON_REFERENCE.matcher(value.string);
+        while (m.find()) {
+            spans.add(new int[] { value.start + 1 + m.start(1), value.start + 1 + m.end(1), 1 });
         }
     }
 
@@ -351,11 +374,13 @@ final class FhirMasker {
     /** A person resource element, e.g. <Patient xmlns="http://hl7.org/fhir">...</Patient>. */
     private static final Pattern XML_PERSON = Pattern.compile("<(" + String.join("|", PERSON_RESOURCES) + ")(\\s[^>]*)?>([\\s\\S]*?)</\\1>");
     /** A personal element directly or deeper inside it: complex (<name>...</name>) or primitive (<birthDate value="..."/>). */
-    private static final Pattern XML_PERSON_ELEMENT = Pattern.compile("<(" + String.join("|", PERSON_ELEMENTS) + ")(\\s[^>]*?)?(/>|>[\\s\\S]*?</\\1>)");
+    private static final Pattern XML_PERSON_ELEMENT = Pattern.compile("<(" + String.join("|", PERSON_ELEMENTS) + "|" + String.join("|", PERSON_OWN_ELEMENTS) + ")(\\s[^>]*?)?(/>|>[\\s\\S]*?</\\1>)");
     /** An extension value in a person resource that can hold personal data (see PERSON_EXTENSION_VALUES). */
     private static final Pattern XML_PERSON_EXTENSION_VALUE = Pattern.compile("<(" + String.join("|", PERSON_EXTENSION_VALUES) + ")(\\s[^>]*?)?(/>|>[\\s\\S]*?</\\1>)");
-    /** The value of an identifier, in any resource. */
-    private static final Pattern XML_IDENTIFIER = Pattern.compile("(<identifier(?:\\s[^>]*)?>(?:(?!</identifier>)[\\s\\S])*?<value\\s+value=\")[^\"]*(\")");
+    /** The value of an identifier or masterIdentifier, in any resource. */
+    private static final Pattern XML_IDENTIFIER = Pattern.compile("(<(identifier|masterIdentifier)(?:\\s[^>]*)?>(?:(?!</\\2>)[\\s\\S])*?<value\\s+value=\")[^\"]*(\")");
+    /** A reference or fullUrl to a person resource: only its id. */
+    private static final Pattern XML_PERSON_REFERENCE = Pattern.compile("(<(?:reference|fullUrl)\\s+value=\"(?:[^\"]*/)?(?:" + String.join("|", PERSON_RESOURCES) + ")/)[^/?#\"]+");
     /** The display of a reference, not of a coding: it follows a <reference> without a <code> or <system> in between. */
     private static final Pattern XML_REFERENCE_DISPLAY = Pattern.compile("(<reference\\s+value=\"[^\"]*\"\\s*/>(?:(?!<(?:code|system|coding|reference)\\b|</)[\\s\\S])*?<display\\s+value=\")[^\"]*(\")");
     /** XML comments: in FHIR examples and exports they often describe the person ("Peter James Chalmers, but called Jim"). */
@@ -366,7 +391,7 @@ final class FhirMasker {
     private static final Pattern XML_NARRATIVE = Pattern.compile("(<text>\\s*(?:<status\\s[^>]*/>\\s*)?<div\\b[^>]*>)[\\s\\S]*?(</div>\\s*</text>)");
 
     static String maskXml(String text) {
-        if (text.indexOf('<') < 0 || !(text.contains("<Patient") || text.contains("<identifier") || text.contains("<reference") || text.contains("<text>")
+        if (text.indexOf('<') < 0 || !(text.contains("<Patient") || text.contains("<identifier") || text.contains("<masterIdentifier") || text.contains("<reference") || text.contains("<fullUrl") || text.contains("<text>")
                 || text.contains("<RelatedPerson") || text.contains("<Person") || text.contains("<Practitioner"))) {
             return text;
         }
@@ -376,7 +401,8 @@ final class FhirMasker {
             out = XML_COMMENT.matcher(out).replaceAll(Matcher.quoteReplacement(MASKED_COMMENT));
         }
         out = replace(XML_PERSON, out, m -> "<" + m.group(1) + (m.group(2) == null ? "" : m.group(2)) + ">" + maskPersonElements(m.group(3)) + "</" + m.group(1) + ">");
-        out = XML_IDENTIFIER.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(Masker.MASK) + "$2");
+        out = XML_IDENTIFIER.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(Masker.MASK) + "$3");
+        out = XML_PERSON_REFERENCE.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(Masker.MASK));
         out = XML_REFERENCE_DISPLAY.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(Masker.MASK) + "$2");
         return out;
     }

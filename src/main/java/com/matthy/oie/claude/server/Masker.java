@@ -89,6 +89,22 @@ public class Masker {
     /** HL7 v2 as OIE XML: a leaf element such as <OBX.5.1> with more than {@link #HL7_MAX_TEXT} characters of text. */
     private static final Pattern HL7_XML_LONG = Pattern.compile("(<([A-Z][A-Z0-9]{2}\\.[1-9]\\d*(?:\\.[1-9]\\d*)*)>)([^<]{" + (HL7_MAX_TEXT + 1) + ",})(</\\2>)");
 
+    /**
+     * The field separator of an HL7 v2 message as its MSH segment declares it. The NTE and long-value
+     * rules are also run with a separator other than |, but only when an MSH segment in the text
+     * declares it, so other text that happens to start with three capitals is left alone.
+     */
+    private static final Pattern MSH_SEPARATOR = Pattern.compile("(?:^|[\\r\\n])MSH([^A-Za-z0-9\\s|+:'?\\\\])");
+
+    /**
+     * A quoted string literal in a script or JSON (group 1 is the quote, group 2 the inside, still escaped).
+     * Text in a literal is written with escapes (\r for a segment separator, \" in JSON inside JSON), so
+     * the rules above do not see an HL7 message or a FHIR resource in it as it really is.
+     */
+    private static final Pattern STRING_LITERAL = Pattern.compile("([\"'])((?:(?!\\1)[^\\\\\\r\\n]|\\\\.)*)\\1");
+    /** A literal worth unescaping and masking: it holds an escape, or starts with an HL7 segment. */
+    private static final Pattern LITERAL_CANDIDATE = Pattern.compile("\\\\|^[A-Z][A-Z0-9]{2}\\|");
+
     private static final Pattern NINE_DIGITS = Pattern.compile("(?<!\\d)\\d{9}(?!\\d)");
 
     /**
@@ -203,12 +219,14 @@ public class Masker {
             return text;
         }
         String out = replace(ESCAPED_TEXT, text, m -> ">" + escapeXml(mask(unescapeXml(m.group(1)))) + "<");
+        out = replace(STRING_LITERAL, out, this::maskLiteral);
         out = maskMaps(out);
         out = maskCredentials(out);
         out = EdifactMasker.mask(out);
         out = maskHl7Er7(out);
         out = HL7_NTE_ER7.matcher(out).replaceAll("$1NTE$2" + Matcher.quoteReplacement(MASK));
         out = replace(HL7_SEGMENT, out, m -> m.group(1) + m.group(2) + HL7_LONG_VALUE.matcher(m.group(3)).replaceAll(Matcher.quoteReplacement(MASK)));
+        out = maskOtherSeparators(out);
         out = replace(HL7_XML, out, m -> maskField(m.group(2), Integer.parseInt(m.group(3))) ? m.group(1) + MASK + m.group(4) : m.group());
         out = HL7_NTE_XML.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(MASK) + "$2");
         out = HL7_XML_LONG.matcher(out).replaceAll("$1" + Matcher.quoteReplacement(MASK) + "$4");
@@ -218,6 +236,101 @@ public class Masker {
         out = replace(NINE_DIGITS, out, m -> isBsn(m.group()) ? MASK : m.group());
         for (Pattern p : extraPatterns) {
             out = p.matcher(out).replaceAll(Matcher.quoteReplacement(MASK));
+        }
+        return out;
+    }
+
+    /**
+     * A string literal holding an HL7 message, a FHIR resource or other text written with escapes: the
+     * inside is unescaped, masked with every rule and escaped again. Unchanged when nothing is masked.
+     */
+    private String maskLiteral(Matcher m) {
+        String quote = m.group(1);
+        String inside = m.group(2);
+        if (!LITERAL_CANDIDATE.matcher(inside).find()) {
+            return m.group();
+        }
+        String text = unescapeLiteral(inside);
+        String masked = mask(text);
+        return masked.equals(text) ? m.group() : quote + escapeLiteral(masked, quote.charAt(0)) + quote;
+    }
+
+    /** JavaScript and JSON string escapes: \r \n \t \b \f \v \0, \\uXXXX and \x escapes the character itself. */
+    static String unescapeLiteral(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\\' || i + 1 == s.length()) {
+                sb.append(c);
+                continue;
+            }
+            char e = s.charAt(++i);
+            switch (e) {
+                case 'r': sb.append('\r'); break;
+                case 'n': sb.append('\n'); break;
+                case 't': sb.append('\t'); break;
+                case 'b': sb.append('\b'); break;
+                case 'f': sb.append('\f'); break;
+                case 'v': sb.append('\u000b'); break;
+                case '0': sb.append('\0'); break;
+                case 'u':
+                    if (i + 4 < s.length() && s.substring(i + 1, i + 5).matches("[0-9a-fA-F]{4}")) {
+                        sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+                        i += 4;
+                    } else {
+                        sb.append(e);
+                    }
+                    break;
+                default: sb.append(e);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Writes text back as the inside of a literal with this quote. */
+    static String escapeLiteral(String s, char quote) {
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c == quote) {
+                        sb.append('\\').append(c);
+                    } else if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The NTE and long-value rules for HL7 messages whose MSH declares another field separator than |
+     * (the person segments are found whatever the separator, see {@link #HL7_ER7}).
+     */
+    private static String maskOtherSeparators(String text) {
+        Matcher msh = MSH_SEPARATOR.matcher(text);
+        Set<String> separators = new java.util.LinkedHashSet<>();
+        while (msh.find()) {
+            separators.add(msh.group(1));
+        }
+        String out = text;
+        String mask = Matcher.quoteReplacement(MASK);
+        for (String sep : separators) {
+            String s = Pattern.quote(sep);
+            // The separator is never a letter or digit (MSH_SEPARATOR), so a backslash escapes it safely in a class.
+            String notSep = "[^\\" + sep + "\\r\\n]";
+            Pattern nte = Pattern.compile("(^|[\\r\\n])NTE(" + s + notSep + "*" + s + notSep + "*" + s + ")(" + SEGMENT_CHAR + "+)");
+            out = nte.matcher(out).replaceAll("$1NTE$2" + mask);
+            Pattern segment = Pattern.compile("(^|[\\r\\n])([A-Z][A-Z0-9]{2}" + s + ")(" + SEGMENT_CHAR + "*)");
+            Pattern longValue = Pattern.compile("(?:(?!" + s + ")[^^~&\\r\\n]){" + (HL7_MAX_TEXT + 1) + ",}");
+            out = replace(segment, out, m -> m.group(1) + m.group(2) + longValue.matcher(m.group(3)).replaceAll(mask));
         }
         return out;
     }

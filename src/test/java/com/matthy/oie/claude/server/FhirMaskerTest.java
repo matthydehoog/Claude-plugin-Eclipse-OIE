@@ -146,6 +146,7 @@ public class FhirMaskerTest {
         String outXml = masker.mask(xml);
         assertGone(outXml, "LAB-4711", "Piet Jansen");
         assertTrue(outXml, outXml.contains("<display value=\"Heart rate\"/>"));
-        assertTrue(outXml, outXml.contains("<reference value=\"Patient/1\"/>"));
+        // The reference keeps its resource type; the patient's id is masked like an identifier.
+        assertTrue(outXml, outXml.contains("<reference value=\"Patient/***\"/>"));
     }
 }
