@@ -225,6 +225,8 @@ public class OieTools {
     }
 
     private final Masker masker;
+    /** Whether the read tool running on this thread is masked; see {@link #firstLines} and {@link #maskSentValues}. */
+    private final ThreadLocal<Boolean> masking = ThreadLocal.withInitial(() -> Boolean.TRUE);
     private final List<Spec> specs = new ArrayList<>();
     private final Map<String, ReadTool> readTools = new HashMap<>();
     private final Map<String, ActionTool> actionTools = new HashMap<>();
@@ -277,8 +279,13 @@ public class OieTools {
         if (tool == null) {
             throw new IllegalArgumentException("Unknown tool: " + name);
         }
-        String result = tool.run(input);
-        return clip(masked ? masker.mask(result) : Masker.maskCredentials(result));
+        masking.set(masked);
+        try {
+            String result = tool.run(input);
+            return clip(masked ? masker.mask(result) : Masker.maskCredentials(result));
+        } finally {
+            masking.remove();
+        }
     }
 
     public PreparedAction prepare(String name, JsonNode input) throws Exception {
@@ -942,6 +949,9 @@ public class OieTools {
         long total = messageController.getMessageCount(filter, channel.getId());
         List<Message> messages = messageController.getMessages(filter, channel.getId(), includeContent, offset, limit);
         if (includeContent) {
+            for (Message m : messages) {
+                maskSentValues(channel, m);
+            }
             return total + " message(s) found, " + messages.size() + " shown (offset " + offset + ").\n\n" + ObjectXMLSerializer.getInstance().serialize(messages);
         }
         StringBuilder sb = new StringBuilder(total + " message(s) found, " + messages.size() + " shown (offset " + offset + ").\n\n");
@@ -974,7 +984,32 @@ public class OieTools {
         if (message == null) {
             return "Message " + messageId + " not found in channel '" + channel.getName() + "'.";
         }
+        maskSentValues(channel, message);
         return ObjectXMLSerializer.getInstance().serialize(message);
+    }
+
+    /**
+     * The Sent content of a destination is its settings with every ${variable} filled in, for example an
+     * HTTP Sender's URL .../patients/${mrn}?name=${patientName}. Those values come from maps a script
+     * filled, often with patient data, and the masker cannot recognise them in a URL or header. So for
+     * every setting whose configured value holds a ${variable}, the filled-in parts are masked in the
+     * Sent content (see {@link SentValues}). Only when the result is masked.
+     */
+    void maskSentValues(Channel channel, Message message) {
+        if (!masking.get() || message == null || message.getConnectorMessages() == null) {
+            return;
+        }
+        for (ConnectorMessage cm : message.getConnectorMessages().values()) {
+            if (cm.getMetaDataId() == 0 || cm.getSent() == null || cm.getSent().getContent() == null) {
+                continue;
+            }
+            for (Connector d : channel.getDestinationConnectors()) {
+                if (d.getMetaDataId() == cm.getMetaDataId() && d.getProperties() != null) {
+                    String configured = ObjectXMLSerializer.getInstance().serialize(d.getProperties());
+                    cm.getSent().setContent(SentValues.mask(configured, cm.getSent().getContent()));
+                }
+            }
+        }
     }
 
     private String events(JsonNode in) throws Exception {
@@ -1634,7 +1669,15 @@ public class OieTools {
         return c.toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
     }
 
-    private static String firstLines(String text, int max) {
+    /**
+     * The first lines of an error, event attribute or stack trace. Masked before it is cut when the
+     * result is masked: a FHIR resource or HL7 message cut in the middle is no longer recognised.
+     */
+    private String firstLines(String text, int max) {
+        return cutLines(masking.get() ? masker.mask(text) : text, max);
+    }
+
+    private static String cutLines(String text, int max) {
         String[] lines = text.split("\\r?\\n|\\r");
         if (lines.length <= max) {
             return text.trim();
