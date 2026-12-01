@@ -124,6 +124,13 @@ const CSS = `
 .claude-view-toggle button[aria-pressed=true] { background: var(--line-strong); font-weight: 600; }
 .claude-review { display: block; width: 100%; box-sizing: border-box; height: 50vh; margin: 8px 0 4px; resize: vertical; font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--bg1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px; }
 .claude-hint { color: var(--text-faint); font-size: 12px; }
+.claude-review-box { position: relative; margin: 8px 0 4px; background: var(--bg1); border-radius: var(--radius); }
+.claude-review-box .claude-review { position: relative; margin: 0; background: transparent; }
+.claude-review-marks { position: absolute; left: 1px; top: 1px; box-sizing: border-box; overflow: hidden; padding: 8px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: break-word; color: transparent; pointer-events: none; }
+.claude-review-marks mark { color: transparent; background: rgba(255, 205, 0, .35); border-radius: 2px; }
+.claude-review-marks mark.current { background: rgba(255, 140, 0, .65); }
+.claude-review-find { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.claude-review-find input { flex: 0 1 260px; min-width: 0; font: inherit; color: var(--text); background: var(--bg1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; }
 .claude-settings { padding: 12px 16px; max-width: 760px; }
 .claude-settings .claude-row { display: grid; grid-template-columns: 220px 1fr; gap: 10px; align-items: start; margin: 8px 0; }
 .claude-settings .claude-row > label { text-align: right; color: var(--text-dim); padding-top: 7px; line-height: 18px; }
@@ -701,6 +708,7 @@ const chat = {
         text.className = "claude-review";
         text.value = review.detail || "";
         text.spellcheck = false;
+        const find = reviewSearch(text);
         let decided = false;
         const decide = async (approved) => {
             if (decided) return true;
@@ -719,7 +727,8 @@ const chat = {
             size: "lg",
             body: h("div", null,
                 h("div", null, "This is exactly what will be sent to the AI model, after masking. Edit it to remove anything the AI model should not see; edited text is masked again before sending."),
-                text,
+                find.bar,
+                find.box,
                 h("div.claude-hint", null, (review.detail || "").length + " characters. Closing this dialog sends nothing.")),
             buttons: [
                 { label: "Don't send", onClick: () => decide(false) },
@@ -730,6 +739,121 @@ const chat = {
         });
     }
 };
+
+/**
+ * Search bar for the review text area: case-insensitive, Enter / F3 next, Shift+Enter / Shift+F3
+ * previous, Ctrl+F in the text jumps to the search field. The focus stays in the search field, so
+ * Enter never types into the text. A text area cannot colour parts of its text, so the matches are
+ * drawn in a layer behind it (`marks`, same font, padding and wrapping, scrolled along) and the
+ * text area is transparent: every match in yellow, the current one in orange, as in the Swing dialog.
+ * Returns the bar and the box that holds the text area.
+ */
+function reviewSearch(text) {
+    const bar = document.createElement("div");
+    bar.className = "claude-review-find";
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = "Search in the text";
+    input.setAttribute("aria-label", "Search in the text");
+    const button = (label, title) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = label;
+        b.title = title;
+        return b;
+    };
+    const prev = button("▲", "Previous match (Shift+Enter)");
+    const next = button("▼", "Next match (Enter)");
+    const count = document.createElement("span");
+    count.className = "claude-hint";
+    bar.append(input, prev, next, count);
+
+    const box = document.createElement("div");
+    box.className = "claude-review-box";
+    const marks = document.createElement("div");
+    marks.className = "claude-review-marks";
+    marks.setAttribute("aria-hidden", "true");
+    box.append(marks, text);
+
+    let current = -1;
+    const matches = () => {
+        const q = input.value.toLowerCase();
+        const out = [];
+        if (!q) return out;
+        const t = text.value.toLowerCase();
+        for (let i = t.indexOf(q); i >= 0; i = t.indexOf(q, i + q.length)) out.push(i);
+        return out;
+    };
+    // The layer covers the text area's inside (without border and scroll bar), so lines wrap alike.
+    const fit = () => {
+        marks.style.width = text.clientWidth + "px";
+        marks.style.height = text.clientHeight + "px";
+        marks.scrollTop = text.scrollTop;
+    };
+    const draw = () => {
+        const all = matches();
+        const len = input.value.length;
+        marks.textContent = "";
+        let at = 0;
+        all.forEach((i, n) => {
+            marks.append(text.value.slice(at, i));
+            const m = document.createElement("mark");
+            if (n === current) m.className = "current";
+            m.textContent = text.value.slice(i, i + len);
+            marks.append(m);
+            at = i + len;
+        });
+        // A final newline needs something after it to take up its line, as in the text area.
+        marks.append(text.value.slice(at) + "\n");
+        fit();
+        count.textContent = !input.value ? "" : !all.length ? "No matches"
+            : current >= 0 && current < all.length ? (current + 1) + " of " + all.length
+            : all.length + (all.length === 1 ? " match" : " matches");
+        return all;
+    };
+    const show = (forward) => {
+        const all = matches();
+        if (!all.length) { current = -1; draw(); return; }
+        // From the current match, or from the caret after the user clicked or edited in the text.
+        const from = current >= 0 && current < all.length ? (forward ? all[current] + 1 : all[current]) : text.selectionStart;
+        let n = forward ? all.findIndex((i) => i >= from) : findLastIndex(all, (i) => i < from);
+        if (n < 0) n = forward ? 0 : all.length - 1;
+        current = n;
+        draw();
+        const mark = marks.querySelector("mark.current");
+        if (mark) {
+            text.scrollTop = Math.max(0, mark.offsetTop - text.clientHeight / 3);
+            marks.scrollTop = text.scrollTop;
+        }
+        // The caret follows, for clicking into the text afterwards; the focus stays where it was.
+        text.setSelectionRange(all[n], all[n]);
+    };
+    const keys = (ev) => {
+        if ((ev.key === "Enter" && ev.target === input) || ev.key === "F3") {
+            ev.preventDefault();
+            show(!ev.shiftKey);
+        } else if (ev.key === "f" && (ev.ctrlKey || ev.metaKey) && ev.target === text) {
+            ev.preventDefault();
+            input.focus();
+            input.select();
+        }
+    };
+    input.addEventListener("keydown", keys);
+    text.addEventListener("keydown", keys);
+    input.addEventListener("input", () => { current = -1; draw(); });
+    text.addEventListener("input", () => { current = -1; draw(); });
+    text.addEventListener("scroll", () => { marks.scrollTop = text.scrollTop; });
+    if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(text);
+    next.addEventListener("click", () => show(true));
+    prev.addEventListener("click", () => show(false));
+    return { bar, box };
+}
+
+function findLastIndex(list, test) {
+    for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return i;
+    return -1;
+}
 
 // ------------------------------------------------------------------ React components
 

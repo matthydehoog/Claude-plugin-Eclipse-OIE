@@ -708,8 +708,11 @@ class ChatDialog extends JDialog {
         text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         text.setCaretPosition(0);
         JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.add(new JLabel("<html>This is exactly what will be sent to the AI model from server <b>" + Markdown.escape(String.valueOf(PlatformUI.SERVER_NAME))
+        JPanel top = new JPanel(new BorderLayout(0, 8));
+        top.add(new JLabel("<html>This is exactly what will be sent to the AI model from server <b>" + Markdown.escape(String.valueOf(PlatformUI.SERVER_NAME))
                 + "</b>, after masking.<br>Edit it to remove anything the AI model should not see; edited text is masked again before sending.</html>"), BorderLayout.NORTH);
+        top.add(new ReviewSearch(text).panel(), BorderLayout.SOUTH);
+        panel.add(top, BorderLayout.NORTH);
         panel.add(new JScrollPane(text), BorderLayout.CENTER);
         panel.add(new JLabel(original.length() + " characters. Closing this dialog sends nothing."), BorderLayout.SOUTH);
         Object[] options = { "Send to the AI model", "Don't send" };

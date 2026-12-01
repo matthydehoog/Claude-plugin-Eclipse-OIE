@@ -224,7 +224,8 @@ unmasked are marked in the chat and in the audit event.
 
 **Review before sending.** Before message content, log lines or events go to the AI model, a dialog shows
 exactly what would be sent, after masking. You can edit the text, send it (*Send to the AI model*) or
-withhold it (*Don't send*, or close the dialog); edited text is masked again. *Settings > AI
+withhold it (*Don't send*, or close the dialog); edited text is masked again. A search field above
+the text finds every occurrence (Enter or F3 for the next, Shift for the previous). *Settings > AI
 Assistant > Review before sending* sets the scope: *Message content, logs and events* (default),
 *Everything, including my question*, or *Off*.
 
