@@ -8,8 +8,8 @@ Only the latest release gets security fixes. Fixes are not backported to older v
 
 | Version | Supported |
 | ------- | --------- |
-| 2.2.x (latest) | Yes |
-| Older than 2.2.0 | No: please upgrade |
+| 2.2.1 (latest) | Yes |
+| Older than 2.2.1 | No: please upgrade |
 
 ## Reporting a vulnerability
 
@@ -41,4 +41,10 @@ Not in scope here:
 
 ## Past advisories
 
+Fixed in 2.2.1. Thanks to pacmano1 for reporting them.
+
+- **Masking gaps (medium, [GHSA-gvh5-2q7c-79h5](https://github.com/matthydehoog/Claude-plugin-Eclipse-OIE/security/advisories/GHSA-gvh5-2q7c-79h5)).** Up to 2.2.0, patient data could reach the AI provider unmasked when it was written in a string in a script or JSON, used another HL7 field separator, sat in some FHIR fields (a person's own id, deceasedDateTime, masterIdentifier, references to a patient), or was filled into a destination's settings from a variable (Sent content).
+- **Approval dialog masked the proposed code (medium, [GHSA-f26j-vc4m-xr6f](https://github.com/matthydehoog/Claude-plugin-Eclipse-OIE/security/advisories/GHSA-f26j-vc4m-xr6f)).** Up to 2.2.0, the approval dialog showed a proposed script with masking applied, so part of the code you approved could be hidden behind `***`. The dialog now shows the change as it will be saved.
+- **Server log permission (medium, [GHSA-mpv4-78v2-pvjj](https://github.com/matthydehoog/Claude-plugin-Eclipse-OIE/security/advisories/GHSA-mpv4-78v2-pvjj)).** Up to 2.2.0, the assistant's server log tool was checked under the wrong operation name, so with an access-control extension, users without *View Server Log* could read log lines through the assistant.
+- **API key hint and provider switch (low, [GHSA-rcqx-wwpj-h9g5](https://github.com/matthydehoog/Claude-plugin-Eclipse-OIE/security/advisories/GHSA-rcqx-wwpj-h9g5)).** Up to 2.2.0, the hint under the API key field showed a short key almost in full, and a stored key was kept, and sent, when an administrator switched to another provider or base URL. If you switched providers with an earlier version, revoke the old key at the first provider.
 - **API key in the OIE event log (fixed in 2.1.0, [#81](https://github.com/matthydehoog/Claude-plugin-Eclipse-OIE/issues/81)).** Up to 2.0.2, saving the settings wrote the API key in plain text into the OIE event log. If you saved a key with an earlier version, create a new key at your provider, save it in *Settings > AI Assistant* and revoke the old one.
