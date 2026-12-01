@@ -124,6 +124,8 @@ const CSS = `
 .claude-view-toggle button[aria-pressed=true] { background: var(--line-strong); font-weight: 600; }
 .claude-review { display: block; width: 100%; box-sizing: border-box; height: 50vh; margin: 8px 0 4px; resize: vertical; font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--bg1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px; }
 .claude-hint { color: var(--text-faint); font-size: 12px; }
+.claude-review-find { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.claude-review-find input { flex: 0 1 260px; min-width: 0; font: inherit; color: var(--text); background: var(--bg1); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 4px 8px; }
 .claude-settings { padding: 12px 16px; max-width: 760px; }
 .claude-settings .claude-row { display: grid; grid-template-columns: 220px 1fr; gap: 10px; align-items: start; margin: 8px 0; }
 .claude-settings .claude-row > label { text-align: right; color: var(--text-dim); padding-top: 7px; line-height: 18px; }
@@ -701,6 +703,7 @@ const chat = {
         text.className = "claude-review";
         text.value = review.detail || "";
         text.spellcheck = false;
+        const find = reviewSearch(text);
         let decided = false;
         const decide = async (approved) => {
             if (decided) return true;
@@ -719,6 +722,7 @@ const chat = {
             size: "lg",
             body: h("div", null,
                 h("div", null, "This is exactly what will be sent to the AI model, after masking. Edit it to remove anything the AI model should not see; edited text is masked again before sending."),
+                find,
                 text,
                 h("div.claude-hint", null, (review.detail || "").length + " characters. Closing this dialog sends nothing.")),
             buttons: [
@@ -730,6 +734,82 @@ const chat = {
         });
     }
 };
+
+/**
+ * Search bar for the review text area: case-insensitive, Enter / F3 next, Shift+Enter / Shift+F3
+ * previous, Ctrl+F in the text jumps to the search field. The match is selected in the text area
+ * (which needs the focus to show a selection) and scrolled into view.
+ */
+function reviewSearch(text) {
+    const bar = document.createElement("div");
+    bar.className = "claude-review-find";
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = "Search in the text";
+    input.setAttribute("aria-label", "Search in the text");
+    const button = (label, title) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = label;
+        b.title = title;
+        return b;
+    };
+    const prev = button("▲", "Previous match (Shift+Enter)");
+    const next = button("▼", "Next match (Enter)");
+    const count = document.createElement("span");
+    count.className = "claude-hint";
+    bar.append(input, prev, next, count);
+
+    const matches = () => {
+        const q = input.value.toLowerCase();
+        const out = [];
+        if (!q) return out;
+        const t = text.value.toLowerCase();
+        for (let i = t.indexOf(q); i >= 0; i = t.indexOf(q, i + q.length)) out.push(i);
+        return out;
+    };
+    const show = (forward) => {
+        const all = matches();
+        if (!input.value) { count.textContent = ""; return; }
+        if (!all.length) { count.textContent = "No matches"; return; }
+        // From the current selection on, so editing or clicking in the text moves the starting point.
+        const from = forward ? text.selectionEnd : text.selectionStart;
+        let n = forward ? all.findIndex((i) => i >= from) : findLastIndex(all, (i) => i < from);
+        if (n < 0) n = forward ? 0 : all.length - 1;
+        const start = all[n];
+        text.focus();
+        text.setSelectionRange(start, start + input.value.length);
+        const line = text.value.slice(0, start).split("\n").length - 1;
+        const lineHeight = parseFloat(getComputedStyle(text).lineHeight) || 16;
+        text.scrollTop = Math.max(0, line * lineHeight - text.clientHeight / 3);
+        count.textContent = (n + 1) + " of " + all.length;
+    };
+    const keys = (ev) => {
+        if ((ev.key === "Enter" && ev.target === input) || ev.key === "F3") {
+            ev.preventDefault();
+            show(!ev.shiftKey);
+        } else if (ev.key === "f" && (ev.ctrlKey || ev.metaKey) && ev.target === text) {
+            ev.preventDefault();
+            input.focus();
+            input.select();
+        }
+    };
+    input.addEventListener("keydown", keys);
+    text.addEventListener("keydown", keys);
+    input.addEventListener("input", () => {
+        const all = matches();
+        count.textContent = !input.value ? "" : all.length ? all.length + (all.length === 1 ? " match" : " matches") : "No matches";
+    });
+    next.addEventListener("click", () => show(true));
+    prev.addEventListener("click", () => show(false));
+    return bar;
+}
+
+function findLastIndex(list, test) {
+    for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return i;
+    return -1;
+}
 
 // ------------------------------------------------------------------ React components
 

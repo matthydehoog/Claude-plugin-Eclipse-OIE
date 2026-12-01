@@ -435,6 +435,8 @@ Before message content, log lines or events go to the AI model, a dialog shows e
 - **Don't send**, or closing the dialog, withholds it. The assistant is told the data was withheld and continues without it.
 - No decision within 15 minutes counts as *Don't send*.
 
+**Searching the text.** The search field above the text finds every occurrence, ignoring case, for example a name or number you want to remove before sending. Enter or F3 goes to the next match, Shift+Enter or Shift+F3 to the previous one, and Ctrl+F in the text jumps to the search field. The count next to it shows where you are (*3 of 12*). In the Administrator every match is highlighted and the current one stands out; in the web administrator the current match is selected.
+
 The scope is set under *Settings > AI Assistant > Review before sending*:
 
 | Option | What you review |
