@@ -364,7 +364,7 @@ public class OieTools {
                 "endDate", str("ISO date/time"),
                 "limit", integer("Maximum number of events, 1-200 (default 50)")), this::events);
 
-        read("oie_server_log", "Most recent lines from the OIE server log. Useful for deploy and script errors.", props(
+        read("oie_server_log", "Most recent lines from the OIE server log. Useful for deploy and script errors. Without the Server Log extension the lines are read directly from the log file.", props(
                 "fetchSize", integer("Number of lines, 1-500 (default 100)")), in -> serverLog(in.path("fetchSize").asInt(100)));
 
         read("oie_list_code_templates", "Code template libraries with their templates (shared functions) and the channels they are linked to.", props(
@@ -1043,7 +1043,8 @@ public class OieTools {
     private String serverLog(int fetchSize) throws Exception {
         ServicePlugin provider = extensionController.getServicePlugins().get("Server Log");
         if (provider == null) {
-            return "The Server Log extension is not installed or not started.";
+            // Without the extension (for example with another log viewer instead), read the log file itself.
+            return ServerLogFile.read(ServerLogFile.locate(), Math.max(1, Math.min(500, fetchSize)), ServerLogFile.MAX_BYTES);
         }
         // The serverlog extension lives in its own jar, so call it reflectively.
         Method getLogs = provider.getClass().getMethod("getServerLogs", int.class, Long.class);
