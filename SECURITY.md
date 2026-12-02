@@ -8,8 +8,8 @@ Only the latest release gets security fixes. Fixes are not backported to older v
 
 | Version | Supported |
 | ------- | --------- |
-| 2.2.1 (latest) | Yes |
-| Older than 2.2.1 | No: please upgrade |
+| 2.3.0 (latest) | Yes |
+| Older than 2.3.0 | No: please upgrade |
 
 ## Reporting a vulnerability
 
