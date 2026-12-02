@@ -221,7 +221,7 @@ The assistant uses these read tools on its own, without asking. They change noth
 | Search messages | Messages by status, period or text, optionally with (masked) content |
 | Get message | One message with raw, transformed, encoded, sent and response content, maps and errors |
 | Events | Audit and server events: deploys, errors, logins |
-| Server log | The most recent lines of the OIE server log |
+| Server log | The most recent lines of the OIE server log. Without the *Server Log* extension (for example with another log viewer installed instead) the last lines are read directly from the log file: the file log4j writes to (as set in `conf/log4j2.properties`), else `logs/mirth.log`. At most the last 1 MB of the file is read, and the answer says the file was read directly. These lines are masked, reviewed and audited like the extension's |
 | Code templates | Libraries, templates, their code and linked channels |
 | Global scripts | The global deploy, undeploy, preprocessor and postprocessor scripts |
 | Configuration Map | The keys only; values are never returned |
@@ -494,7 +494,7 @@ The assistant only gets what you could see or do yourself in OIE. Every tool che
 | Get channel, channel scripts, check channel, find usages | View Channels |
 | Search messages, get message, queues and storage | View Messages |
 | Events | View Events |
-| Server log | View Server Log |
+| Server log | View Server Log (also when the log is read from the file) |
 | Code templates | View Code Templates |
 | Global scripts | View Global Scripts |
 | Configuration Map | View Configuration Map |
@@ -584,6 +584,7 @@ Connecting times out after 10 seconds and is tried three times, so you get the m
 | "The AI Assistant is busy" | The server runs as many questions as *Max running questions* allows | Try again in a moment, or raise the setting |
 | Answer stops with tool-call limit reached | Question needs more lookups than *Max tool calls* | Narrow the question or raise the limit |
 | Notes, report text or a code show as `***` | Masking by design: NTE comments and HL7 values over 30 characters are hidden from the AI model | Normal; ask about structure and codes, or read the text yourself in the message browser |
+| "no log file was found at …" or "the log file … is empty" | The *Server Log* extension is missing and the log file is not where log4j or OIE's default (`logs/mirth.log`) puts it, or is empty | Check the file appender in `conf/log4j2.properties` and that the OIE service can read the file |
 
 For anything else, look in *Dashboard > Server Log* for lines starting with `AI Assistant`.
 
