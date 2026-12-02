@@ -39,6 +39,21 @@ public class OpenAiUsageTest {
     }
 
     @Test
+    public void responsesUsageKeepsCachedTokensApartFromTheInput() throws Exception {
+        SdkModelLoop.Usage question = new SdkModelLoop.Usage();
+        JsonNode response = message("{\"status\":\"completed\",\"model\":\"synthetic-model\",\"output\":[],"
+                + "\"usage\":{\"input_tokens\":1200,\"output_tokens\":80,\"input_tokens_details\":{\"cached_tokens\":1024}}}");
+        com.fasterxml.jackson.databind.node.ObjectNode reply = OpenAiCompatibleLoop.assistantMessage(response, true);
+        reply.put("response_model", response.path("model").asText());
+        reply.set("response_usage", response.path("usage"));
+
+        assertEquals("AI Assistant usage: conversation 3fa1c2 call 1, model synthetic-model, input 176, cache read 1024, output 80, stop stop",
+                OpenAiCompatibleLoop.usageLine("3fa1c2", 1, reply, question));
+        assertEquals("AI Assistant usage: conversation 3fa1c2 question, 1 call: input 176 (cache read 1.024, cache write 0), output 80 tokens",
+                question.describe("3fa1c2"));
+    }
+
+    @Test
     public void aServerWithoutUsageGetsALineThatSaysSo() throws Exception {
         SdkModelLoop.Usage question = new SdkModelLoop.Usage();
         JsonNode reply = message("{\"finish_reason\":\"stop\",\"response_model\":\"llama3.1\"}");

@@ -599,6 +599,27 @@ public class AssistantServiceTest {
     }
 
     @Test
+    public void aLongScriptProposalIsMaskedAndStillRequiresApproval() throws Exception {
+        String script = "var password = 'synthetic-secret';\nvar padding = '" + "x".repeat(20000) + "';";
+        String input = MAPPER.createObjectNode().put("scriptType", "deploy").put("script", script).toString();
+        AssistantService service = service(Settings.REVIEW_OFF, new String[] { "oie_update_global_script", input });
+        ChatJob job = service.startChat(USER, ADDRESS, null, "Change the deploy script", null);
+        await(() -> job.pending() != null, "approval of the long script");
+
+        String summary = eventTexts(job, "tool").get(0);
+        assertTrue(summary.contains("***"));
+        assertFalse(summary.contains("synthetic-secret"));
+        assertTrue(job.pending().prepared.detail.contains(script));
+        assertTrue(toolResults.isEmpty());
+
+        service.decide(job, job.pending().id, false, new ServerEventContext(USER), ADDRESS);
+        await(() -> finished(job), "the chat after rejecting the long script");
+        assertEquals(ChatJob.State.DONE, job.state());
+        assertTrue(eventTexts(job, "error").isEmpty());
+        assertTrue(toolResults.get(0).contains("rejected"));
+    }
+
+    @Test
     public void aScriptThatCompilesIsShownWithoutWarning() throws Exception {
         AssistantService service = service(Settings.REVIEW_OFF, GOOD_SCRIPT);
         ChatJob job = service.startChat(USER, ADDRESS, null, "Change the deploy script", null);

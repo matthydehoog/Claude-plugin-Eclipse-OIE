@@ -216,6 +216,8 @@ oie-mcp-server:
   `true`/`false` and a response's status stay readable)
 - your own patterns under *Settings > AI Assistant*
 
+Long scripts and tool arguments are masked in full before their display summaries are shortened.
+
 Masking is always on by default. On a server with test data, *Settings > AI Assistant > Data on this
 server* can be set to *Test data only* (users may turn masking off with the *Mask data* checkbox in the
 chat window; their choice is kept) or *Mixed data* (users may turn it off, but every new conversation
@@ -281,14 +283,22 @@ was reviewed. The content itself is never logged.
 
 ### Other models: OpenAI-compatible providers
 
-Instead of Claude, the assistant can use a model behind an OpenAI-compatible Chat Completions API:
+Instead of Claude, the assistant can use a model behind an OpenAI-compatible Chat Completions or Responses API:
 OpenAI itself, or a local server such as Ollama or vLLM. Set **Provider** to *OpenAI-compatible*,
 enter the **API base URL** (for example `https://api.openai.com/v1`, `http://ollama-host:11434/v1`
 or `http://vllm-host:8000/v1`) and, if the server needs one, the **API key**. Save, then pick a
 model with *Refresh list*. The model must support tool calling, and the OIE server must reach the
 URL.
 
-For Mistral, choose *Mistral* as the **Provider**: it uses Mistral's API at
+Choose **API mode** to match your server and model: *Chat Completions* (the default)
+or *Responses*. Select *Responses* if your model or server requires the Responses API.
+Save before using *Test connection*;
+the chat and connection test use the same saved mode. Existing settings without an API mode
+continue to use Chat Completions. Changing the mode starts a new model context for existing
+conversations. Responses requests use `store: false`.
+
+For Mistral, the API mode selector is hidden and Chat Completions is always used.
+Choose *Mistral* as the **Provider**: it uses Mistral's API at
 `https://api.mistral.ai/v1`, so only an API key from console.mistral.ai is needed. Choose a model
 that supports tool calling, such as `mistral-large-latest` or `mistral-medium-latest`.
 

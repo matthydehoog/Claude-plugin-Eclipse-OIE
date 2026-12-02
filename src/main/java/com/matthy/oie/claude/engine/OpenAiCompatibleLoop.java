@@ -26,9 +26,10 @@ import com.matthy.oie.claude.server.Conversation;
 import com.matthy.oie.claude.server.ModelLoop;
 
 /**
- * The model/tool loop for OpenAI-compatible Chat Completions APIs (OpenAI, Ollama, vLLM and
- * others): POST {baseUrl}/chat/completions with the OIE tools as functions. Masking, review and
- * approval happen on the host side in the {@link ModelLoop.ToolCaller}, as for Claude.
+ * The model/tool loop for OpenAI-compatible APIs (OpenAI, Ollama, vLLM and
+ * others), with either Chat Completions or Responses as selected in the settings.
+ * Masking, review and approval happen on the host side in the {@link ModelLoop.ToolCaller},
+ * as for Claude.
  *
  * Originally contributed by Miguel Duarte (SoulOnFire) in PR #34.
  */
@@ -38,6 +39,7 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
     private static final Logger LOG = LogManager.getLogger(OpenAiCompatibleLoop.class);
     /** Marks a saved conversation as this loop's, so Claude's and this loop's histories are never mixed. */
     private static final String HISTORY_KEY = "openAiMessages";
+    private static final String RESPONSES_HISTORY_KEY = "openAiResponseItems";
     private static final int MAX_ERROR_BODY = 500;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -47,17 +49,29 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
     private final int maxToolCalls;
     private final String systemPrompt;
     private final ArrayNode tools;
+    private final boolean responsesApi;
+    private final String historyKey;
     private final ToolCaller caller;
 
     /** @param toolSpecs maps with name, description, properties (JSON schema per property) and required */
     @SuppressWarnings({ "rawtypes", "unchecked" })
     public OpenAiCompatibleLoop(String apiKey, String baseUrl, String model, int maxToolCalls, String systemPrompt, List toolSpecs, ToolCaller caller) {
+        this(apiKey, baseUrl, model, false, maxToolCalls, systemPrompt, toolSpecs, caller);
+    }
+
+    /**
+     * Creates the model loop with the explicitly configured API mode.
+     */
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    public OpenAiCompatibleLoop(String apiKey, String baseUrl, String model, boolean responsesApi, int maxToolCalls, String systemPrompt, List toolSpecs, ToolCaller caller) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
         this.model = model;
         this.maxToolCalls = maxToolCalls;
         this.systemPrompt = systemPrompt;
-        this.tools = toolsJson((List<Map<String, Object>>) toolSpecs);
+        this.responsesApi = responsesApi;
+        this.historyKey = responsesApi ? RESPONSES_HISTORY_KEY : HISTORY_KEY;
+        this.tools = toolsJson((List<Map<String, Object>>) toolSpecs, responsesApi);
         this.caller = caller;
     }
 
@@ -67,6 +81,19 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         return (base.matches(".*/v\\d+$") ? base : base + "/v1") + path;
     }
 
+    /**
+     * Shared request options for chat and connection tests. Responses are kept stateless.
+     */
+    static ObjectNode requestBody(String model, boolean responsesApi) {
+        ObjectNode body = JSON.createObjectNode().put("model", model).put("stream", false);
+        if (responsesApi) {
+            body.put("store", false);
+            // Carry reasoning across requests without relying on server-side response storage.
+            body.putArray("include").add("reasoning.encrypted_content");
+        }
+        return body;
+    }
+
     @Override
     public void close() {
         // The JDK HttpClient needs no explicit close (Java 11).
@@ -74,21 +101,25 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
 
     @Override
     public String saveHistory(Object history) throws Exception {
-        if (!(history instanceof ArrayNode)) {
+        if (!(history instanceof ObjectNode)) {
+            return null;
+        }
+        JsonNode items = ((ObjectNode) history).path(historyKey);
+        if (!items.isArray()) {
             return null;
         }
         ObjectNode out = JSON.createObjectNode();
-        synchronized (history) {
-            out.set(HISTORY_KEY, ((ArrayNode) history).deepCopy());
+        synchronized (items) {
+            out.set(historyKey, items.deepCopy());
         }
         return JSON.writeValueAsString(out);
     }
 
-    /** A conversation saved while Claude was the provider has no {@value #HISTORY_KEY}: it then continues without that context. */
+    /** Loads only this API mode's history; other formats start without model context. */
     @Override
     public Object loadHistory(String json) throws Exception {
-        JsonNode saved = JSON.readTree(json).path(HISTORY_KEY);
-        return saved.isArray() ? saved : null;
+        JsonNode saved = JSON.readTree(json);
+        return saved.isObject() && saved.path(historyKey).isArray() ? saved : null;
     }
 
     @Override
@@ -142,7 +173,7 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
 
             if (!calls.isArray() || calls.size() == 0) {
                 synchronized (history) {
-                    history.add(answer);
+                    appendAnswer(history, answer, message);
                 }
                 if ("length".equals(message.path("finish_reason").asText(""))) {
                     job.emit("info", "The answer was cut off because it got too long. Ask for a continuation if needed.");
@@ -166,10 +197,14 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
                         result = "Error: " + (e.getMessage() == null ? e.toString() : e.getMessage());
                     }
                 }
-                results.addObject().put("role", "tool").put("tool_call_id", call.path("id").asText()).put("content", result == null ? "" : result);
+                if (responsesApi) {
+                    results.addObject().put("type", "function_call_output").put("call_id", call.path("id").asText()).put("output", result == null ? "" : result);
+                } else {
+                    results.addObject().put("role", "tool").put("tool_call_id", call.path("id").asText()).put("content", result == null ? "" : result);
+                }
             }
             synchronized (history) {
-                history.add(answer);
+                appendAnswer(history, answer, message);
                 history.addAll(results);
             }
             if (limitReached) {
@@ -184,10 +219,25 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         }
     }
 
-    /** One Chat Completions request; returns choices[0] with its message fields and finish_reason. */
+    /**
+     * Appends endpoint-native output, preserving encrypted reasoning for subsequent requests.
+     * The caller must hold the history lock.
+     */
+    private static void appendAnswer(ArrayNode history, ObjectNode answer, JsonNode message) {
+        JsonNode output = message.path("response_output");
+        if (output.isArray()) {
+            history.addAll((ArrayNode) output);
+        } else {
+            history.add(answer);
+        }
+    }
+
+    /**
+     * Sends the history using the configured API mode, independently of the model name.
+     */
     private JsonNode complete(ArrayNode history, boolean withoutTools) throws Exception {
-        ObjectNode body = JSON.createObjectNode().put("model", model).put("stream", false);
-        ArrayNode messages = body.putArray("messages");
+        ObjectNode body = requestBody(model, responsesApi);
+        ArrayNode messages = body.putArray(responsesApi ? "input" : "messages");
         messages.addObject().put("role", "system").put("content", systemPrompt);
         synchronized (history) {
             messages.addAll(history.deepCopy());
@@ -195,7 +245,7 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         if (tools.size() > 0 && !withoutTools) {
             body.set("tools", tools);
         }
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(endpoint(baseUrl, "/chat/completions")))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(endpoint(baseUrl, responsesApi ? "/responses" : "/chat/completions")))
                 .timeout(Duration.ofMinutes(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
@@ -207,15 +257,61 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
             throw new ApiException(response.statusCode(), response.body());
         }
         JsonNode root = JSON.readTree(response.body());
-        JsonNode choice = root.path("choices").path(0);
-        if (!choice.path("message").isObject()) {
-            throw new IllegalStateException("The model server returned no answer: " + shorten(response.body()));
-        }
-        ObjectNode message = ((ObjectNode) choice.path("message")).deepCopy();
-        message.put("finish_reason", choice.path("finish_reason").asText(""));
-        // For the log only; the loop copies just role, content and tool_calls into the history.
+        ObjectNode message = assistantMessage(root, responsesApi);
+        // Usage metadata is logged but never sent back as conversation history.
         message.put("response_model", root.path("model").asText(model));
         message.set("response_usage", root.path("usage").deepCopy());
+        return message;
+    }
+
+    /**
+     * Normalizes either API response for the loop and connection test.
+     * Preserves all Responses output items and rejects incomplete tool calls.
+     */
+    static ObjectNode assistantMessage(JsonNode response, boolean responsesApi) {
+        if (!responsesApi) {
+            JsonNode choice = response.path("choices").path(0);
+            if (!choice.path("message").isObject()) {
+                throw new IllegalStateException("The model server returned no answer: " + shorten(response.toString()));
+            }
+            ObjectNode message = ((ObjectNode) choice.path("message")).deepCopy();
+            message.put("finish_reason", choice.path("finish_reason").asText(""));
+            return message;
+        }
+
+        String status = response.path("status").asText();
+        if (!"completed".equals(status) && !"incomplete".equals(status)) {
+            throw new IllegalStateException("The model server returned response status '" + status + "': "
+                    + shorten(response.path("error").path("message").asText("No completed response.")));
+        }
+        JsonNode output = response.path("output");
+        if (!output.isArray()) {
+            throw new IllegalStateException("The model server returned no answer: " + shorten(response.toString()));
+        }
+        ObjectNode message = JSON.createObjectNode();
+        message.set("response_output", output);
+        ArrayNode calls = message.putArray("tool_calls");
+        StringBuilder text = new StringBuilder();
+        for (JsonNode item : output) {
+            if ("function_call".equals(item.path("type").asText())) {
+                ObjectNode call = calls.addObject().put("id", item.path("call_id").asText()).put("type", "function");
+                call.putObject("function").put("name", item.path("name").asText()).put("arguments", item.path("arguments").asText());
+            } else if ("message".equals(item.path("type").asText())) {
+                for (JsonNode part : item.path("content")) {
+                    if ("output_text".equals(part.path("type").asText())) {
+                        text.append(part.path("text").asText());
+                    } else if ("refusal".equals(part.path("type").asText())) {
+                        text.append(part.path("refusal").asText());
+                    }
+                }
+            }
+        }
+        if ("incomplete".equals(status) && (calls.size() > 0
+                || !"max_output_tokens".equals(response.path("incomplete_details").path("reason").asText()))) {
+            throw new IllegalStateException("The model response was incomplete; no tool calls were executed.");
+        }
+        message.put("content", text.toString());
+        message.put("finish_reason", "incomplete".equals(status) ? "length" : "stop");
         return message;
     }
 
@@ -232,9 +328,10 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
             question.calls++;
             return line + ", usage not reported by the model server" + stop;
         }
-        long prompt = usage.path("prompt_tokens").asLong(0);
-        long cached = usage.path("prompt_tokens_details").path("cached_tokens").asLong(0);
-        long output = usage.path("completion_tokens").asLong(0);
+        boolean responses = usage.has("input_tokens");
+        long prompt = usage.path(responses ? "input_tokens" : "prompt_tokens").asLong(0);
+        long cached = usage.path(responses ? "input_tokens_details" : "prompt_tokens_details").path("cached_tokens").asLong(0);
+        long output = usage.path(responses ? "output_tokens" : "completion_tokens").asLong(0);
         question.add(Math.max(0, prompt - cached), cached, 0, output);
         return line + ", input " + Math.max(0, prompt - cached) + ", cache read " + cached + ", output " + output + stop;
     }
@@ -243,16 +340,22 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
         LOG.info(usageLine(conversation, question.calls + 1, message, question));
     }
 
-    private static ArrayNode history(Conversation conversation) {
+    /**
+     * Returns history for this API mode, starting fresh when the format changes.
+     */
+    private ArrayNode history(Conversation conversation) {
         synchronized (conversation) {
-            if (!(conversation.history() instanceof ArrayNode)) {
-                conversation.setHistory(JSON.createArrayNode());
+            Object current = conversation.history();
+            if (!(current instanceof ObjectNode) || !((ObjectNode) current).path(historyKey).isArray()) {
+                ObjectNode history = JSON.createObjectNode();
+                history.putArray(historyKey);
+                conversation.setHistory(history);
             }
-            return (ArrayNode) conversation.history();
+            return (ArrayNode) ((ObjectNode) conversation.history()).get(historyKey);
         }
     }
 
-    private static ArrayNode toolsJson(List<Map<String, Object>> specs) {
+    private static ArrayNode toolsJson(List<Map<String, Object>> specs, boolean responsesApi) {
         ArrayNode out = JSON.createArrayNode();
         if (specs == null) {
             return out;
@@ -264,7 +367,12 @@ public final class OpenAiCompatibleLoop implements ModelLoop {
             if (spec.get("required") != null) {
                 parameters.set("required", JSON.valueToTree(spec.get("required")));
             }
-            out.addObject().put("type", "function").set("function", function);
+            if (responsesApi) {
+                function.put("type", "function").put("strict", false);
+                out.add(function);
+            } else {
+                out.addObject().put("type", "function").set("function", function);
+            }
         }
         return out;
     }
