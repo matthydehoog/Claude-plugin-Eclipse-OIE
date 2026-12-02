@@ -400,6 +400,8 @@ unchanged: OBX|3|NM|12345-6^Glucose^LN||5.4|mmol/L|||||F
 
 Add a mask pattern for any identifier the defaults miss, such as a hospital patient number format.
 
+Long scripts and tool arguments are masked in full before their display summaries are shortened.
+
 ### Turning masking off for test data
 
 On a test server, masking can hide exactly the values you are debugging. *Settings > AI Assistant > Data on this server* decides whether users may turn it off:

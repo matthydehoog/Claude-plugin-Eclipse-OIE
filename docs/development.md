@@ -245,6 +245,8 @@ Two things happen in `OieTools` before the masker sees the result, because only 
 
 The README's *Privacy* section is the user-facing list; keep it in step. Add a test with a realistic message for every rule, and check that structure, codes and other resources stay readable.
 
+Quoted-literal and database-argument patterns use possessive repeats where delimiters cannot be consumed. Keep these repeats stack-safe: long scripts and JSON tool arguments must be masked in full before `AssistantService.summarize` shortens them. `LongInputMaskingTest` covers long strings, escaped content, placeholders, credentials and embedded message fixtures.
+
 ## Review before sending
 
 With *Review before sending* on, the job pauses before data leaves and shows the exact, already masked text in a dialog:

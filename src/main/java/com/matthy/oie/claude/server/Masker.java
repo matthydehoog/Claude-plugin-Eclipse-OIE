@@ -100,8 +100,10 @@ public class Masker {
      * A quoted string literal in a script or JSON (group 1 is the quote, group 2 the inside, still escaped).
      * Text in a literal is written with escapes (\r for a segment separator, \" in JSON inside JSON), so
      * the rules above do not see an HL7 message or a FHIR resource in it as it really is.
+     * The alternatives cannot consume an unescaped closing quote, so backtracking is unnecessary;
+     * a possessive repeat also keeps long tool arguments from exhausting the regex stack.
      */
-    private static final Pattern STRING_LITERAL = Pattern.compile("([\"'])((?:(?!\\1)[^\\\\\\r\\n]|\\\\.)*)\\1");
+    private static final Pattern STRING_LITERAL = Pattern.compile("([\"'])((?:(?!\\1)[^\\\\\\r\\n]|\\\\.)*+)\\1");
     /** A literal worth unescaping and masking: it holds an escape, or starts with an HL7 segment. */
     private static final Pattern LITERAL_CANDIDATE = Pattern.compile("\\\\|^[A-Z][A-Z0-9]{2}\\|");
 
@@ -133,8 +135,9 @@ public class Masker {
     /**
      * The inside of a quoted string literal, up to the same closing quote (group 2 is the quote). A
      * literal holding a ${placeholder} stays visible: the value is filled in from elsewhere.
+     * Stop the placeholder scan at ${ or the quote so both scans can stay possessive.
      */
-    private static final String LITERAL = "(?!(?:(?!\\2)[^\\r\\n])*\\$\\{)(?:(?!\\2)[^\\r\\n\\\\]|\\\\.)+\\2";
+    private static final String LITERAL = "(?!(?:(?!\\2|\\$\\{)[^\\r\\n])*+\\$\\{)(?:(?!\\2)[^\\r\\n\\\\]|\\\\.)++\\2";
     /**
      * "Basic dXNlcjpw..." and "Bearer eyJ..." in a header value, script, log line or error. The token
      * must hold a digit, +, / or = or a capital after its first letter, so "Basic metabolic panel"
@@ -152,7 +155,7 @@ public class Masker {
     /** setPassword('literal'), setApiKey("literal") */
     private static final Pattern SETTER = Pattern.compile("(?i)(\\bset[\\w$]*" + SECRET_NAME + "[\\w$]*\\s*\\(\\s*)(['\"])" + LITERAL);
     /** DatabaseConnectionFactory.createDatabaseConnection(driver, url, user, 'password') */
-    private static final Pattern DB_CONNECTION = Pattern.compile("(createDatabaseConnection\\w*\\s*\\((?:(?:[^,()]|\\([^()]*\\))*,){3}\\s*)(['\"])" + LITERAL);
+    private static final Pattern DB_CONNECTION = Pattern.compile("(createDatabaseConnection\\w*\\s*\\((?:(?:[^,()]++|\\([^()]*\\))*+,){3}\\s*)(['\"])" + LITERAL);
 
     /**
      * The maps of a serialized message (channel, connector, source and response map) and its custom

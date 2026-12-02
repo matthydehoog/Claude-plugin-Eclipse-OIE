@@ -216,6 +216,8 @@ oie-mcp-server:
   `true`/`false` and a response's status stay readable)
 - your own patterns under *Settings > AI Assistant*
 
+Long scripts and tool arguments are masked in full before their display summaries are shortened.
+
 Masking is always on by default. On a server with test data, *Settings > AI Assistant > Data on this
 server* can be set to *Test data only* (users may turn masking off with the *Mask data* checkbox in the
 chat window; their choice is kept) or *Mixed data* (users may turn it off, but every new conversation
