@@ -36,12 +36,50 @@ public class ServerLogFileTest {
     }
 
     @Test
-    public void returnsTheLastLinesAndSaysTheFileWasReadDirectly() throws Exception {
-        Path file = log("one\ntwo\nthree\nfour\n");
+    public void returnsTheLastLinesNewestFirstAndSaysTheFileWasReadDirectly() throws Exception {
+        Path file = log("INFO  one\nINFO  two\nINFO  three\nWARN  four\n");
         String out = ServerLogFile.read(file, 2, ServerLogFile.MAX_BYTES);
-        assertTrue(out, out.startsWith("The Server Log extension is not installed or not started, so these are the last 2 lines read directly from " + file + ":\n"));
-        assertTrue(out, out.endsWith("\nthree\nfour\n"));
+        assertTrue(out, out.startsWith("The Server Log extension is not installed or not started, so these are the last 2 lines read directly from " + file
+                + ", newest entry first (the lines of one entry, such as a stack trace, stay in order):\n"));
+        assertTrue(out, out.endsWith(":\nWARN  four\nINFO  three\n"));
         assertTrue(out, !out.contains("two"));
+    }
+
+    /** Same order as the Server Log extension: newest entry first, a stack trace kept under its entry in its own order. */
+    @Test
+    public void newestEntryFirstKeepsStackTracesTogether() {
+        List<String> lines = Arrays.asList(
+                "INFO  2026-12-02 14:15:01,001 [main] Mirth: started",
+                "ERROR 2026-12-02 14:15:02,002 [pool-1] Channel: failed",
+                "java.lang.IllegalStateException: boom",
+                "\tat com.example.A.run(A.java:1)",
+                "Caused by: java.io.IOException: closed",
+                "\t... 3 more",
+                "WARN  2026-12-02 14:15:03,003 [pool-2] Queue: slow");
+        assertEquals(Arrays.asList(
+                "WARN  2026-12-02 14:15:03,003 [pool-2] Queue: slow",
+                "ERROR 2026-12-02 14:15:02,002 [pool-1] Channel: failed",
+                "java.lang.IllegalStateException: boom",
+                "\tat com.example.A.run(A.java:1)",
+                "Caused by: java.io.IOException: closed",
+                "\t... 3 more",
+                "INFO  2026-12-02 14:15:01,001 [main] Mirth: started"), ServerLogFile.newestFirst(lines));
+    }
+
+    @Test
+    public void newestEntryFirstHandlesDateFirstPatternsAndAnOrphanedStart() {
+        // The tail can begin inside a stack trace: those lines form the oldest entry, at the end.
+        List<String> lines = Arrays.asList(
+                "\tat com.example.B.run(B.java:2)",
+                "2026-12-02 14:15:04 INFO  first",
+                "2026-12-02 14:15:05 ERROR second",
+                "  wrapped message line");
+        assertEquals(Arrays.asList(
+                "2026-12-02 14:15:05 ERROR second",
+                "  wrapped message line",
+                "2026-12-02 14:15:04 INFO  first",
+                "\tat com.example.B.run(B.java:2)"), ServerLogFile.newestFirst(lines));
+        assertEquals(Collections.emptyList(), ServerLogFile.newestFirst(Collections.emptyList()));
     }
 
     @Test

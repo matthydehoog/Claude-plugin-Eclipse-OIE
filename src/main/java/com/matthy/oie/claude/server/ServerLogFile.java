@@ -13,6 +13,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.Appender;
@@ -98,8 +99,8 @@ final class ServerLogFile {
     }
 
     /**
-     * The tool's answer for this file: its last {@code lines} lines, read from at most the last
-     * {@code maxBytes} bytes, with a first line saying the file was read directly; or a clear
+     * The tool's answer for this file: its last {@code lines} lines, newest entry first, read from at
+     * most the last {@code maxBytes} bytes, with a first line saying the file was read directly; or a clear
      * message when the file is missing, unreadable or empty.
      */
     static String read(Path file, int lines, int maxBytes) {
@@ -116,7 +117,34 @@ final class ServerLogFile {
         if (tail.isEmpty()) {
             return intro + ", and the log file " + file + " is empty.";
         }
-        return intro + ", so these are the last " + tail.size() + " lines read directly from " + file + ":\n" + String.join("\n", tail) + '\n';
+        return intro + ", so these are the last " + tail.size() + " lines read directly from " + file
+                + ", newest entry first (the lines of one entry, such as a stack trace, stay in order):\n"
+                + String.join("\n", newestFirst(tail)) + '\n';
+    }
+
+    /** A line that starts a log entry: it begins with a log level or a date, as OIE's log4j patterns write them. */
+    private static final Pattern ENTRY_START = Pattern.compile("^\\s*(\\[?(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\\b|\\d{4}-\\d{2}-\\d{2})");
+
+    /**
+     * The lines with their log entries in reverse order, the way the Server Log extension returns
+     * them. A line that does not start an entry (a stack trace or a wrapped message) stays with the
+     * entry above it; lines before the first entry start count as one entry.
+     */
+    static List<String> newestFirst(List<String> lines) {
+        Deque<List<String>> entries = new ArrayDeque<>();
+        List<String> current = null;
+        for (String line : lines) {
+            if (current == null || ENTRY_START.matcher(line).find()) {
+                current = new ArrayList<>();
+                entries.addFirst(current);
+            }
+            current.add(line);
+        }
+        List<String> out = new ArrayList<>(lines.size());
+        for (List<String> entry : entries) {
+            out.addAll(entry);
+        }
+        return out;
     }
 
     /** The last {@code lines} lines of the file (trailing blank lines ignored), read from at most its last {@code maxBytes} bytes. */

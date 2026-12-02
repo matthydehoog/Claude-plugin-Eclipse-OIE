@@ -221,7 +221,7 @@ The assistant uses these read tools on its own, without asking. They change noth
 | Search messages | Messages by status, period or text, optionally with (masked) content |
 | Get message | One message with raw, transformed, encoded, sent and response content, maps and errors |
 | Events | Audit and server events: deploys, errors, logins |
-| Server log | The most recent lines of the OIE server log. Without the *Server Log* extension (for example with another log viewer installed instead) the last lines are read directly from the log file: the file log4j writes to (as set in `conf/log4j2.properties`), else `logs/mirth.log`. At most the last 1 MB of the file is read, and the answer says the file was read directly. These lines are masked, reviewed and audited like the extension's |
+| Server log | The most recent lines of the OIE server log. Without the *Server Log* extension (for example with another log viewer installed instead) the last lines are read directly from the log file: the file log4j writes to (as set in `conf/log4j2.properties`), else `logs/mirth.log`. At most the last 1 MB of the file is read, entries come newest first as with the extension (a stack trace stays under its entry), and the answer says the file was read directly. These lines are masked, reviewed and audited like the extension's |
 | Code templates | Libraries, templates, their code and linked channels |
 | Global scripts | The global deploy, undeploy, preprocessor and postprocessor scripts |
 | Configuration Map | The keys only; values are never returned |
