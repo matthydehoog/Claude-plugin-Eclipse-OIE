@@ -195,6 +195,71 @@ public class SettingsTest {
     }
 
     @Test
+    public void chatCompletionsIsTheDefaultForExistingSettings() {
+        java.util.Properties properties = Settings.defaults();
+        properties.remove("apiMode");
+        properties.setProperty("provider", "openai-compatible");
+        properties.setProperty("model", "gpt-6.2-sol");
+
+        assertEquals("chat-completions", Settings.fromProperties(properties, null).apiMode);
+        assertEquals("chat-completions", Settings.defaults().getProperty("apiMode"));
+    }
+
+    @Test
+    public void apiModeIsSavedReturnedAndKeptOnPartialUpdates() throws Exception {
+        Settings initial = Settings.fromProperties(Settings.defaults(), null);
+        Settings responses = initial.merge(MAPPER.readTree("{\"provider\":\"openai-compatible\",\"apiMode\":\"responses\"}"));
+        Settings stored = Settings.fromProperties(responses.toProperties(null), null);
+        com.fasterxml.jackson.databind.node.ObjectNode json = MAPPER.createObjectNode();
+
+        stored.writeTo(json);
+
+        assertEquals("responses", responses.apiMode);
+        assertEquals("responses", stored.apiMode);
+        assertEquals("responses", json.path("apiMode").asText());
+        assertEquals("responses", stored.merge(MAPPER.readTree("{\"model\":\"custom-model\"}")).apiMode);
+        assertEquals("responses", stored.merge(MAPPER.readTree("{\"provider\":\"anthropic\"}")).apiMode);
+        assertEquals("chat-completions", stored.merge(MAPPER.readTree("{\"apiMode\":\"chat-completions\"}")).apiMode);
+    }
+
+    @Test
+    public void apiModeIsLimitedToTheSupportedValues() {
+        Settings initial = Settings.fromProperties(Settings.defaults(), null);
+        assertEquals("responses", initial.merge(MAPPER.createObjectNode().put("apiMode", " RESPONSES ")).apiMode);
+        for (String value : new String[] { "", "unknown", "responses-unsupported", String.join("", java.util.Collections.nCopies(100, "responses")) }) {
+            assertEquals("chat-completions", initial.merge(MAPPER.createObjectNode().put("apiMode", value)).apiMode);
+        }
+    }
+
+    @Test
+    public void mistralAlwaysUsesChatCompletionsIncludingAfterAProviderSwitch() throws Exception {
+        Settings responses = Settings.fromProperties(Settings.defaults(), null).merge(MAPPER.readTree(
+                "{\"provider\":\"openai-compatible\",\"baseUrl\":\"https://api.openai.com/v1\",\"apiMode\":\"responses\"}"));
+        assertEquals("responses", responses.apiMode);
+        Settings mistral = responses.merge(MAPPER.readTree("{\"baseUrl\":\" https://API.mistral.ai/v1/ \"}"));
+        assertEquals("chat-completions", mistral.apiMode);
+        assertEquals("chat-completions", mistral.merge(MAPPER.readTree("{\"apiMode\":\"responses\"}")).apiMode);
+        java.util.Properties saved = mistral.toProperties(null);
+        saved.setProperty("apiMode", "responses");
+        assertEquals("chat-completions", Settings.fromProperties(saved, null).apiMode);
+        assertEquals("responses", responses.merge(MAPPER.readTree("{\"baseUrl\":\"https://api.mistral.ai.example/v1\"}")).apiMode);
+        assertEquals("responses", responses.merge(MAPPER.readTree("{\"baseUrl\":\"not a url\"}")).apiMode);
+    }
+
+    @Test
+    public void apiModeUpdatesPreserveMaskingAndConcurrencySettings() throws Exception {
+        Settings initial = Settings.fromProperties(Settings.defaults(), null).merge(MAPPER.readTree(
+                "{\"dataType\":\"mixed\",\"maxRunningQuestions\":5,\"apiMode\":\"responses\"}"));
+        Settings stored = Settings.fromProperties(initial.toProperties(null), null);
+        Settings changed = stored.merge(MAPPER.readTree("{\"apiMode\":\"chat-completions\"}"));
+        assertEquals("mixed", changed.dataType);
+        assertTrue(changed.maskingOptional());
+        assertFalse(changed.maskingChoiceKept());
+        assertEquals(5, changed.maxRunningQuestions);
+        assertEquals("chat-completions", changed.apiMode);
+    }
+
+    @Test
     public void anOpenAiModelIsNotToldItIsClaude() {
         Settings openAi = new Settings("", "", "gpt-4.1", "high", 25, "", null, null, 0, "openai-compatible", "https://api.openai.com/v1");
         String prompt = AssistantService.systemPrompt(openAi);
