@@ -12,6 +12,7 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.HierarchyEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -343,10 +344,25 @@ public class ClaudeClientPlugin extends ClientPlugin {
     }
 
     static void keepVisible(Component component) {
+        // The Dashboard runs updatePopupMenu on every refresh. Showing the task again from the
+        // HierarchyEvent, which hide() dispatches before it returns, means the task pane is never
+        // laid out and painted without it. Doing it only from the posted COMPONENT_HIDDEN event
+        // made the Dashboard Tasks pane flicker on each refresh.
+        component.addHierarchyListener(e -> {
+            if (e.getChanged() == component && (e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !component.isVisible()) {
+                component.setVisible(true);
+            }
+        });
+        // A component that is not displayable (the popup menu while it is closed) gets no
+        // HierarchyEvent from hide(); show it again afterwards.
         component.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentHidden(ComponentEvent e) {
-                SwingUtilities.invokeLater(() -> component.setVisible(true));
+                SwingUtilities.invokeLater(() -> {
+                    if (!component.isVisible()) {
+                        component.setVisible(true);
+                    }
+                });
             }
         });
     }

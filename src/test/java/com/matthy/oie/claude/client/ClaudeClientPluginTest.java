@@ -10,13 +10,16 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.Component;
+import java.awt.GraphicsEnvironment;
 import java.awt.event.ActionEvent;
 
 import javax.swing.AbstractAction;
 import javax.swing.JPopupMenu;
+import javax.swing.JWindow;
 import javax.swing.SwingUtilities;
 
 import org.jdesktop.swingx.JXTaskPane;
+import org.junit.Assume;
 import org.junit.Test;
 
 public class ClaudeClientPluginTest {
@@ -53,5 +56,32 @@ public class ClaudeClientPluginTest {
         assertTrue(task.isVisible());
         assertTrue(item.isVisible());
         assertFalse("OIE's own tasks are left alone", oieTask.isVisible());
+    }
+
+    @Test
+    public void aDisplayedDashboardTaskIsShownAgainBeforeTheNextPaint() throws Exception {
+        Assume.assumeFalse("needs a display", GraphicsEnvironment.isHeadless());
+        JXTaskPane pane = new JXTaskPane();
+        for (String name : new String[] { "Refresh", "Ask AI Assistant" }) {
+            pane.add(action(name));
+        }
+        ClaudeClientPlugin.keepVisible(1, pane, null);
+        Component task = pane.getContentPane().getComponent(1);
+        JWindow window = new JWindow();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                window.add(pane);
+                window.pack();
+            });
+            boolean[] visibleRightAfterHide = new boolean[1];
+            SwingUtilities.invokeAndWait(() -> {
+                task.setVisible(false);
+                visibleRightAfterHide[0] = task.isVisible();
+            });
+            // Without this, the pane was laid out and painted once without the task (flicker).
+            assertTrue(visibleRightAfterHide[0]);
+        } finally {
+            SwingUtilities.invokeAndWait(window::dispose);
+        }
     }
 }
