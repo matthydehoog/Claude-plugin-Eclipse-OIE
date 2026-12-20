@@ -81,6 +81,7 @@ jobs:
         if: matrix.release
         uses: actions/upload-artifact@v7
         with:
+          retention-days: 7
           name: claude-assistant-unsigned
           path: target/claude-assistant-*.zip
 
@@ -159,6 +160,7 @@ jobs:
       - name: Keep the signed zip
         uses: actions/upload-artifact@v7
         with:
+          retention-days: 7
           name: claude-assistant
           path: target/claude-assistant-*.zip
 
